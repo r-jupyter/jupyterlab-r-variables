@@ -1,0 +1,206 @@
+/*
+    The variables panel, in the right area: a table whose rows are a tree.
+
+    See the JupyterLab Developer Guide for useful CSS Patterns:
+    https://jupyterlab.readthedocs.io/en/stable/developer/css.html
+*/
+
+.jp-r-VariablesPanel {
+  display: flex;
+  flex-direction: column;
+  background: var(--jp-layout-color1);
+  color: var(--jp-ui-font-color1);
+  font-size: var(--jp-ui-font-size1);
+}
+
+.jp-r-VariablesPanel [hidden] {
+  display: none;
+}
+
+.jp-r-VariablesPanel-header,
+.jp-r-VariablesPanel-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+}
+
+.jp-r-VariablesPanel-title {
+  flex: auto;
+  font-size: var(--jp-ui-font-size1);
+  font-weight: 600;
+  text-transform: uppercase;
+  margin: 4px 0;
+}
+
+.jp-r-VariablesPanel-scope {
+  min-width: 0;
+}
+
+.jp-r-VariablesPanel-refresh {
+  min-width: 24px;
+  padding: 0 4px;
+}
+
+.jp-r-VariablesPanel-filter {
+  flex: auto;
+  min-width: 0;
+}
+
+.jp-r-VariablesPanel-hiddenLabel {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.jp-r-VariablesPanel-body {
+  flex: auto;
+  min-height: 0;
+  overflow-y: auto;
+  container-type: inline-size;
+}
+
+.jp-r-VariablesPanel-message {
+  color: var(--jp-ui-font-color2);
+  margin: 4px 8px;
+}
+
+.jp-r-VariablesPanel-message.jp-mod-error {
+  color: var(--jp-error-color1);
+}
+
+.jp-r-VariablesTable {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+}
+
+.jp-r-VariablesTable th {
+  position: sticky;
+  top: 0;
+  background: var(--jp-layout-color1);
+  box-shadow: inset 0 -1px var(--jp-border-color2);
+  color: var(--jp-ui-font-color2);
+  font-size: var(--jp-ui-font-size0);
+  font-weight: 600;
+  padding: 4px 6px;
+  text-align: left;
+}
+
+.jp-r-VariablesTable td {
+  overflow: hidden;
+  padding: 2px 6px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jp-r-VariablesTable-name {
+  width: 28%;
+}
+
+.jp-r-VariablesTable-type {
+  width: 25%;
+}
+
+.jp-r-VariablesTable-size {
+  width: 58px;
+}
+
+.jp-r-VariablesTable th.jp-r-VariablesTable-size,
+.jp-r-VariablesTable td.jp-r-VariablesTable-size {
+  text-align: right;
+}
+
+.jp-r-VariablesTable-sort {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+
+.jp-r-Variable:hover {
+  background: var(--jp-layout-color2);
+}
+
+.jp-r-Variable:focus-visible {
+  background: var(--jp-layout-color2);
+  outline: 1px solid var(--jp-brand-color1);
+  outline-offset: -1px;
+}
+
+.jp-r-VariablesTable td.jp-r-VariablesTable-name,
+.jp-r-VariablesTable-more td {
+  padding-left: calc(6px + 12px * var(--jp-r-variable-level));
+}
+
+.jp-r-Variable td.jp-r-VariablesTable-name,
+.jp-r-Variable td.jp-r-VariablesTable-value {
+  font-family: var(--jp-code-font-family);
+}
+
+.jp-r-Variable[aria-expanded] td.jp-r-VariablesTable-name {
+  cursor: pointer;
+}
+
+.jp-r-Variable-twisty {
+  color: var(--jp-ui-font-color2);
+  display: inline-block;
+  width: 14px;
+}
+
+.jp-r-Variable td.jp-r-VariablesTable-type,
+.jp-r-Variable td.jp-r-VariablesTable-size {
+  color: var(--jp-ui-font-color2);
+  font-size: var(--jp-ui-font-size0);
+}
+
+/* What isn't evaluated, or has nothing to show. */
+.jp-r-Variable[data-kind='promise'] td,
+.jp-r-Variable[data-kind='active'] td,
+.jp-r-Variable[data-kind='missing'] td,
+.jp-r-Variable[data-kind='null'] td {
+  color: var(--jp-ui-font-color2);
+  font-style: italic;
+}
+
+.jp-r-Variable[data-kind='string'] td.jp-r-VariablesTable-value {
+  color: var(--jp-mirror-editor-string-color);
+}
+
+.jp-r-Variable[data-kind='number'] td.jp-r-VariablesTable-value,
+.jp-r-Variable[data-kind='boolean'] td.jp-r-VariablesTable-value {
+  color: var(--jp-mirror-editor-number-color);
+}
+
+.jp-r-VariablesTable-showMore {
+  font-size: var(--jp-ui-font-size0);
+  min-height: 0;
+  padding: 2px 8px;
+}
+
+/*
+    A narrow panel, as JupyterLab opens it, keeps names and values: the type is
+    also in the tooltip of the name.
+*/
+@container (width < 420px) {
+  .jp-r-VariablesTable-size {
+    display: none;
+  }
+
+  .jp-r-VariablesTable-name {
+    width: 35%;
+  }
+}
+
+@container (width < 320px) {
+  .jp-r-VariablesTable-type {
+    display: none;
+  }
+
+  .jp-r-VariablesTable-name {
+    width: 42%;
+  }
+}
