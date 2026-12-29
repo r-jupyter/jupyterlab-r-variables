@@ -68,7 +68,8 @@ export type CommMessage =
       /** Null when it is an error. */
       nodes: INodeResult[] | null;
       message: string;
-    };
+    }
+  | { method: 'update'; watch: string; nodes: INodeResult[] };
 
 /** Identifies a path, in maps. */
 export function pathId(path: Path): string {
@@ -180,6 +181,10 @@ export function parseMessage(data: unknown): CommMessage | null {
     const scopes = each(data.scopes, parseScope);
     return scopes.length > 0 ? { method: 'scopes', scopes } : null;
   }
+  const watch = string(data.watch);
+  if (data.method === 'update' && watch !== null) {
+    return { method: 'update', watch, nodes: each(data.nodes, parseNode) };
+  }
   const request = string(data.request);
   if (data.method === 'list-result' && request !== null) {
     return {
@@ -192,11 +197,20 @@ export function parseMessage(data: unknown): CommMessage | null {
   return null;
 }
 
-/** The request that lists nodes. */
+/**
+ * The request that lists nodes, and asks for their updates while code runs,
+ * for the frontend that `watch` identifies.
+ */
 export function listRequest(
   request: string,
+  watch: string,
   hidden: boolean,
   nodes: INodeRequest[]
 ): Record<string, unknown> {
-  return { method: 'list', request, hidden, nodes };
+  return { method: 'list', request, watch, hidden, nodes };
+}
+
+/** Says that a frontend needs no more updates. */
+export function unwatchRequest(watch: string): Record<string, unknown> {
+  return { method: 'unwatch', watch };
 }

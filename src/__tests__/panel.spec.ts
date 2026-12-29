@@ -64,6 +64,24 @@ describe('VariablesPanel', () => {
     expect(comm.requests).toHaveLength(2);
   });
 
+  it('gets updates while it is visible only', () => {
+    const { model, comm, panel, node } = setup();
+    answer(model, comm);
+    const { watch } = comm.last;
+    model.updated('k1', 'c1', watch, [
+      {
+        path: ['global'],
+        content: { total: 1, start: 0, variables: [variable({ key: 'new' })] }
+      }
+    ]);
+    expect(names(node)).toEqual(['new']);
+    expect(comm.requests).toHaveLength(1);
+    panel.hide();
+    expect(comm.unwatched).toEqual([watch]);
+    panel.show();
+    expect(comm.requests).toHaveLength(2);
+  });
+
   it('shows the variables', () => {
     const { model, comm, node } = setup();
     expect(node.textContent).toContain('Waiting for the kernel');

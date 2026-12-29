@@ -41,6 +41,8 @@ kernel: generate it again when its descriptions change.
 - The frontend asks, and only while the panel is visible. It asks again when an
   `execute_request` is done, never after its own messages, which also make the
   kernel busy and idle.
+- The kernel's updates while code runs come on top: they never replace asking
+  once it has run.
 - One request waits at a time. What happens meanwhile makes the variables stale.
 - Keys and paths are the kernel's: never build or interpret one.
 - The panel only looks. Nothing in it changes the session.

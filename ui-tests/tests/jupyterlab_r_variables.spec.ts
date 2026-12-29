@@ -12,8 +12,16 @@ import type { IJupyterLabPageFixture } from '@jupyterlab/galata';
  */
 const KERNEL = process.env.VARIABLES_KERNEL ?? 'python3';
 
-type Step = 'setup' | 'assign' | 'change' | 'remove' | 'count' | 'fail';
-const STEPS: Step[] = ['setup', 'assign', 'change', 'remove', 'count', 'fail'];
+const STEPS = [
+  'setup',
+  'assign',
+  'change',
+  'remove',
+  'count',
+  'slow',
+  'fail'
+] as const;
+type Step = (typeof STEPS)[number];
 
 /** The same steps, in each language. */
 const CODE: Record<string, Record<Step, string>> = {
@@ -46,9 +54,12 @@ const CODE: Record<string, Record<Step, string>> = {
       '            "start": node["start"], "variables": [_describe(*item)',
       '            for item in items[node["start"]:][:node["count"]]]}',
       'def _on_msg(msg):',
-      '    global _asked',
-      '    _asked += 1',
+      '    global _asked, _view',
       '    data = msg["content"]["data"]',
+      '    if data["method"] != "list":',
+      '        return',
+      '    _asked += 1',
+      '    _view = data',
       '    _comm.send({"method": "list-result", "request": data["request"],',
       '                "status": "ok",',
       '                "nodes": [_node(node) for node in data["nodes"]]})',
@@ -65,6 +76,14 @@ const CODE: Record<string, Record<Step, string>> = {
     change: 'model["coef"][1] = 99.5',
     remove: 'del model',
     count: 'print("asked", _asked)',
+    slow: [
+      'import time',
+      'answer = 44',
+      '_comm.send({"method": "update", "watch": _view["watch"],',
+      '            "nodes": [_node(node) for node in _view["nodes"]]})',
+      'time.sleep(8)',
+      'answer = 45'
+    ].join('\n'),
     fail: 'late = 1; answer = 43; raise ValueError("no")'
   },
   xr: {
@@ -78,6 +97,7 @@ const CODE: Record<string, Record<Step, string>> = {
     change: 'model$coef[2] <- 99.5',
     remove: 'rm(model)',
     count: 'cat("asked 0")',
+    slow: 'answer <- 44\nSys.sleep(8)\nanswer <- 45',
     fail: 'answer <- 43; stop("no")'
   }
 };
@@ -171,6 +191,23 @@ test('browse variables, as code changes them', async ({ page, tmpPath }) => {
   // Also when the code fails.
   await run(page, 'fail');
   await expect(row(page, 'answer')).toContainText('43');
+});
+
+test('the panel follows while a cell runs', async ({ page, tmpPath }) => {
+  test.setTimeout(120000);
+  await openNotebook(page, tmpPath);
+  await showPanel(page);
+  await run(page, 'setup');
+  await run(page, 'assign');
+  await expect(row(page, 'answer')).toContainText('42');
+
+  const index = STEPS.indexOf('slow');
+  const prompt = cells(page).nth(index).locator('.jp-InputPrompt');
+  await page.notebook.selectCells(index);
+  await page.keyboard.press('Control+Enter');
+  await expect(row(page, 'answer')).toContainText('44');
+  await expect(prompt).toHaveText('[*]:');
+  await expect(row(page, 'answer')).toContainText('45', { timeout: 20000 });
 });
 
 test('large vectors come in parts', async ({ page, tmpPath }) => {
