@@ -170,7 +170,8 @@ A request the kernel can't read gets
 
 The kinds are `null`, `boolean`, `number`, `string`, `bytes`, `vector`, `list`,
 `table`, `function`, `environment`, `object`, `code` and `other`, and for what
-isn't evaluated, `promise`, `active`, `missing` and `dots`. A frontend shows a kind
+isn't evaluated, `promise`, `active`, `missing` and `dots`. The `value` of a
+`promise` or an `active` is its code, if the kernel can tell. A frontend shows a kind
 it doesn't know as `other`.
 
 The protocol never gives `null` a meaning: a field without a value is missing.
