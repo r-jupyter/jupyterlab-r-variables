@@ -7,6 +7,7 @@ import type { IJupyterLabPageFixture } from '@jupyterlab/galata';
  *
  *   VARIABLES_KERNEL=xr jlpm playwright test
  *
+ * (the test of stopped code needs xeus-r 1.1.0),
  * and, by default, with the Python kernel, which JupyterLab installs, and
  * plays the R package's part with a few lines over `comm`.
  */
@@ -19,6 +20,7 @@ const STEPS = [
   'remove',
   'count',
   'slow',
+  'stop',
   'fail'
 ] as const;
 type Step = (typeof STEPS)[number];
@@ -42,6 +44,8 @@ const CODE: Record<string, Record<Step, string>> = {
       '    return [(str(i), f"[{i}]", v) for i, v in enumerate(x)]',
       'def _node(node):',
       '    path = node["path"]',
+      '    if path[0] != "global":',
+      '        return {"path": path, "status": "gone"}',
       '    x = {k: v for k, v in sorted(globals().items())',
       '         if k in ("answer", "model", "words")}',
       '    for key in path[1:]:',
@@ -84,6 +88,17 @@ const CODE: Record<string, Record<Step, string>> = {
       'time.sleep(8)',
       'answer = 45'
     ].join('\n'),
+    stop: [
+      '_global = {"id": "global", "name": "Global", "kind": "global"}',
+      '_frame = {"id": "frame-1", "name": "fit()", "kind": "frame"}',
+      'for total in (3, 4):',
+      '    _comm.send({"method": "scopes", "scopes": [_frame, _global]})',
+      '    _comm.send({"method": "update", "watch": _view["watch"], "nodes": [',
+      '        {"path": ["frame-1"], "status": "ok", "total": 1, "start": 0,',
+      '         "variables": [_describe("total", "total", total)]}]})',
+      '    input("Browse> ")',
+      '_comm.send({"method": "scopes", "scopes": [_global]})'
+    ].join('\n'),
     fail: 'late = 1; answer = 43; raise ValueError("no")'
   },
   xr: {
@@ -98,6 +113,15 @@ const CODE: Record<string, Record<Step, string>> = {
     remove: 'rm(model)',
     count: 'cat("asked 0")',
     slow: 'answer <- 44\nSys.sleep(8)\nanswer <- 45',
+    stop: [
+      'fit <- function(data, unused) {',
+      '  total <- 3',
+      '  browser()',
+      '  total <- 4; browser()',
+      '  total',
+      '}',
+      'fit(1, stop("evaluated"))'
+    ].join('\n'),
     fail: 'answer <- 43; stop("no")'
   }
 };
@@ -208,6 +232,44 @@ test('the panel follows while a cell runs', async ({ page, tmpPath }) => {
   await expect(row(page, 'answer')).toContainText('44');
   await expect(prompt).toHaveText('[*]:');
   await expect(row(page, 'answer')).toContainText('45', { timeout: 20000 });
+});
+
+test('the panel shows where code stopped, and follows', async ({
+  page,
+  tmpPath
+}) => {
+  test.setTimeout(120000);
+  await openNotebook(page, tmpPath);
+  await showPanel(page);
+  await run(page, 'setup');
+  await run(page, 'assign');
+  await expect(row(page, 'answer')).toContainText('42');
+
+  const cell = cells(page).nth(STEPS.indexOf('stop'));
+  const total = panel(page).locator(`.jp-r-Variable[data-id*='"total"']`);
+  // The box of an earlier answer can still be there.
+  const input = cell.locator('input.jp-Stdin-input').last();
+  await page.notebook.selectCells(STEPS.indexOf('stop'));
+  await page.keyboard.press('Control+Enter');
+
+  // While the code waits for an answer.
+  await expect(input).toBeVisible();
+  await expect(total).toContainText('3');
+  await expect(row(page, 'answer')).toHaveCount(0);
+  if (KERNEL === 'xr') {
+    await expect(panel(page)).toContainText('stop("evaluated")');
+  }
+  await expect(cell.locator('.jp-InputPrompt')).toHaveText('[*]:');
+  await input.fill('c');
+  await input.press('Enter');
+  await expect(total).toContainText('4');
+  await expect(input).toHaveValue('');
+
+  // Then the global variables again.
+  await input.fill('c');
+  await input.press('Enter');
+  await expect(row(page, 'answer')).toContainText('42');
+  await expect(total).toHaveCount(0);
 });
 
 test('large vectors come in parts', async ({ page, tmpPath }) => {

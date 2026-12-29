@@ -224,9 +224,6 @@ frontend forgets them. After a restart the kernel opens a new comm, with another
 
 ## Debugging
 
-> [!NOTE]
-> Not implemented by any kernel yet. It is here because it shaped the protocol.
-
 A kernel stopped in a function sends its frames as scopes, innermost first,
 then the global one:
 
@@ -244,7 +241,14 @@ then the global one:
 and the global scope alone when it continues. The ids of frames must not be used
 again for other frames of the same session.
 
-Frontends need nothing else. The kernel does: a stopped kernel is still running
-a cell, so it must answer comm messages while it waits, which kernels usually
-don't. See [r-jupyter/roadmap#4](https://github.com/r-jupyter/roadmap/issues/4)
-and [r-jupyter/roadmap#29](https://github.com/r-jupyter/roadmap/issues/29).
+Frontends need nothing else.
+
+A stopped kernel is still running a cell, and most read no comm message until it
+ends. They can still show where they stopped: before asking the user what to do, the
+kernel sends the scopes, then an [update](#updates-while-code-runs) with the variables
+of the frames, though the frontend didn't ask for them. It sends them again at each
+step. What the variables hold can then only be listed after the cell, when the frames
+are gone.
+
+xeus-r does this from version 1.1.0, with the R package jupyter.variables. See
+[r-jupyter/roadmap#29](https://github.com/r-jupyter/roadmap/issues/29) for a debugger.
