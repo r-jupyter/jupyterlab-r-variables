@@ -82,6 +82,21 @@ describe('parseMessage', () => {
     });
   });
 
+  it('reads updates', () => {
+    expect(
+      parseMessage({
+        method: 'update',
+        watch: 'a',
+        nodes: [{ path: ['global'], status: 'gone' }, 1]
+      })
+    ).toEqual({
+      method: 'update',
+      watch: 'a',
+      nodes: [{ path: ['global'], content: null }]
+    });
+    expect(parseMessage({ method: 'update', nodes: [] })).toBeNull();
+  });
+
   it('ignores what it does not know', () => {
     expect(parseMessage({ method: 'later' })).toBeNull();
     expect(parseMessage({ method: 'list-result' })).toBeNull();
@@ -119,9 +134,10 @@ describe('paths', () => {
 describe('listRequest', () => {
   it('is what the protocol says', () => {
     const nodes = [{ path: ['global'], start: 0, count: 200 }];
-    expect(listRequest('r1', true, nodes)).toEqual({
+    expect(listRequest('r1', 'page', true, nodes)).toEqual({
       method: 'list',
       request: 'r1',
+      watch: 'page',
       hidden: true,
       nodes
     });

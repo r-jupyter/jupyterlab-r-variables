@@ -121,6 +121,47 @@ describe('VariablesModel', () => {
     expect(model.get('k1')?.error).toBe('');
   });
 
+  it('takes the updates it asked for, and still asks once code ran', () => {
+    const { model, comm } = setup();
+    const update = (watch: string, total: number, commId = 'c1') =>
+      model.updated('k1', commId, watch, [
+        { path: ['global'], content: { total, start: 0, variables: [] } }
+      ]);
+    const total = () => model.get('k1')?.node(['global'])?.total;
+    update('', 1);
+    expect(total()).toBeUndefined();
+
+    model.refresh('k1');
+    answer(model, comm);
+    const { watch } = comm.last;
+    update(watch, 7);
+    expect(total()).toBe(7);
+    update('another page', 8);
+    update(watch, 9, 'c0');
+    expect(total()).toBe(7);
+    model.updated('k1', 'c1', watch, [{ path: ['global'], content: null }]);
+    expect(total()).toBeUndefined();
+
+    model.refresh('k1');
+    expect(comm.requests).toHaveLength(1);
+    model.touch('k1');
+    model.refresh('k1');
+    expect(comm.requests).toHaveLength(2);
+  });
+
+  it('stops the updates once, and asks again to get them back', () => {
+    const { model, comm } = setup();
+    model.unwatch('k1');
+    expect(comm.unwatched).toHaveLength(0);
+    model.refresh('k1');
+    answer(model, comm);
+    model.unwatch('k1');
+    model.unwatch('k1');
+    expect(comm.unwatched).toEqual([comm.last.watch]);
+    model.refresh('k1');
+    expect(comm.requests).toHaveLength(2);
+  });
+
   it('survives a comm that cannot send', () => {
     const { model } = setup();
     const broken = {

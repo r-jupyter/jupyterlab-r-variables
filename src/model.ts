@@ -2,7 +2,7 @@ import { UUID } from '@lumino/coreutils';
 import { Signal } from '@lumino/signaling';
 import type { ISignal } from '@lumino/signaling';
 
-import { isWithin, listRequest, pathId } from './protocol';
+import { isWithin, listRequest, pathId, unwatchRequest } from './protocol';
 import type {
   INodeRequest,
   INodeResult,
@@ -110,12 +110,28 @@ class Entry implements IKernelVariables {
   error = '';
   /** Whether code ran since the kernel was last asked. */
   stale = true;
+  /** Whether the kernel sends updates while code runs, on this comm. */
+  watching = false;
   /** The request waiting for an answer. */
   request: string | null = null;
   readonly nodes = new Map<string, INode>();
   readonly expanded = new Set<string>();
   /** How many variables to ask of the nodes with more than a page. */
   readonly counts = new Map<string, number>();
+
+  /** What the kernel says of nodes, which may be gone. */
+  receive(nodes: INodeResult[]): void {
+    for (const { path, content } of nodes) {
+      if (content) {
+        this.nodes.set(pathId(path), {
+          total: content.total,
+          variables: content.variables
+        });
+      } else {
+        this.forget(path);
+      }
+    }
+  }
 }
 
 /**
@@ -151,6 +167,7 @@ export class VariablesModel {
       entry.sender = sender;
       entry.request = null;
       entry.stale = true;
+      entry.watching = false;
       this.scopes(kernelId, commId, open.scopes);
       return;
     }
@@ -201,17 +218,26 @@ export class VariablesModel {
     this._update(kernelId, () => undefined);
   }
 
-  /** Asks the kernel for what is shown, if it may have changed. */
+  /**
+   * Asks the kernel for what is shown, if it may have changed, and for its
+   * updates.
+   */
   refresh(kernelId: string | null): void {
     const entry = this._entry(kernelId);
-    if (kernelId === null || !entry?.stale || entry.request !== null) {
+    if (kernelId === null || !entry || entry.request !== null) {
+      return;
+    }
+    if (!entry.stale && entry.watching) {
       return;
     }
     const request = `${this._id}-${++this._requests}`;
     entry.stale = false;
+    entry.watching = true;
     entry.request = request;
     try {
-      entry.sender.send(listRequest(request, entry.hidden, entry.shown()));
+      entry.sender.send(
+        listRequest(request, this._id, entry.hidden, entry.shown())
+      );
     } catch (reason) {
       entry.request = null;
       entry.error = `Could not ask the kernel: ${reason}`;
@@ -242,17 +268,39 @@ export class VariablesModel {
     }
     entry.request = null;
     entry.error = nodes === null ? message || 'The kernel failed' : '';
-    for (const { path, content } of nodes ?? []) {
-      if (content) {
-        entry.nodes.set(pathId(path), {
-          total: content.total,
-          variables: content.variables
-        });
-      } else {
-        entry.forget(path);
+    entry.receive(nodes ?? []);
+    this._changed.emit(kernelId);
+  }
+
+  /**
+   * The kernel sent what changed while code runs. The variables stay as stale
+   * as they were: once the code has run, the kernel is asked again.
+   */
+  updated(
+    kernelId: string,
+    commId: string,
+    watch: string,
+    nodes: INodeResult[]
+  ): void {
+    const entry = this._latest(kernelId, commId);
+    // Every page gets the updates of the others.
+    if (entry?.watching && watch === this._id) {
+      entry.receive(nodes);
+      this._changed.emit(kernelId);
+    }
+  }
+
+  /** The variables don't show anymore: the kernel can stop its updates. */
+  unwatch(kernelId: string | null): void {
+    const entry = this._entry(kernelId);
+    if (entry?.watching) {
+      entry.watching = false;
+      try {
+        entry.sender.send(unwatchRequest(this._id));
+      } catch {
+        // The comm is gone, and the updates with it.
       }
     }
-    this._changed.emit(kernelId);
   }
 
   setScope(kernelId: string, scope: string): void {
@@ -312,7 +360,7 @@ export class VariablesModel {
 
   private readonly _kernels = new Map<string, Entry>();
   private readonly _changed = new Signal<this, string>(this);
-  /** Tells this page's requests from the others'. */
+  /** Tells this page's requests, and updates, from the others'. */
   private readonly _id = UUID.uuid4();
   private _requests = 0;
 }

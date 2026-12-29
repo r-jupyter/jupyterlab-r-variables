@@ -80,6 +80,8 @@ function registerTarget(
       if (message?.method === 'list-result') {
         const { request, nodes } = message;
         model.answered(kernelId, commId, request, nodes, message.message);
+      } else if (message?.method === 'update') {
+        model.updated(kernelId, commId, message.watch, message.nodes);
       } else if (message?.method === 'scopes') {
         model.scopes(kernelId, commId, message.scopes);
       }

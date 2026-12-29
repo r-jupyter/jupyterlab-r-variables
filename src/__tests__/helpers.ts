@@ -12,6 +12,7 @@ import sent from './answers.json';
 export interface IRequest {
   method: string;
   request: string;
+  watch: string;
   hidden: boolean;
   nodes: { path: string[]; start: number; count: number }[];
 }
@@ -19,7 +20,11 @@ export interface IRequest {
 /** A comm to the kernel that keeps what it is sent. */
 export class FakeComm {
   send(data: Record<string, unknown>): void {
-    this.requests.push(data as unknown as IRequest);
+    if (data.method === 'unwatch') {
+      this.unwatched.push(data.watch as string);
+    } else {
+      this.requests.push(data as unknown as IRequest);
+    }
   }
 
   get last(): IRequest {
@@ -32,6 +37,7 @@ export class FakeComm {
   }
 
   readonly requests: IRequest[] = [];
+  readonly unwatched: string[] = [];
 }
 
 /** What jupyter.variables opens the comm with. */

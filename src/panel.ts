@@ -79,7 +79,8 @@ export function arrange(
 
 /**
  * The variables of the current widget's kernel, as a tree. It asks the kernel
- * only while it is visible, and for what it shows.
+ * only while it is visible, and for what it shows. The kernel sends updates
+ * while code runs, until the panel hides or shows another kernel.
  */
 export class VariablesPanel extends Widget {
   constructor(
@@ -131,6 +132,7 @@ export class VariablesPanel extends Widget {
     this._body.addEventListener('keydown', event => this._onKeydown(event));
     this.node.append(header, this._tools, this._body);
 
+    this._shown = _current.id;
     _model.changed.connect(this._onModelChanged, this);
     _current.changed.connect(this._onCurrentChanged, this);
     this.render();
@@ -146,7 +148,16 @@ export class VariablesPanel extends Widget {
     this._model.refresh(this._current.id);
   }
 
+  protected onAfterHide(msg: Message): void {
+    super.onAfterHide(msg);
+    this._model.unwatch(this._current.id);
+  }
+
   private _onCurrentChanged(): void {
+    if (this._shown !== this._current.id) {
+      this._model.unwatch(this._shown);
+      this._shown = this._current.id;
+    }
     this.render();
     this._ask();
   }
@@ -466,6 +477,8 @@ export class VariablesPanel extends Widget {
 
   private readonly _scope: HTMLSelectElement;
   private readonly _refresh: HTMLButtonElement;
+  /** The kernel shown, to tell when it is another one. */
+  private _shown: string | null;
   private readonly _tools: HTMLElement;
   private readonly _filter: HTMLInputElement;
   private readonly _hidden: HTMLInputElement;

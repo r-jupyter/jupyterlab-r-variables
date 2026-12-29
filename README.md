@@ -25,7 +25,8 @@ variables of the current notebook or console, and follows them as cells run.
 
 The panel only looks: it never evaluates R's promises and active bindings, and
 it can't change the session. It asks the kernel when a cell has run, and only
-while it is visible. While a cell runs, it shows what there was before.
+while it is visible. While a cell runs, R sends what changed after each of its
+top-level expressions.
 
 ## Install
 

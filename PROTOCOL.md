@@ -14,10 +14,10 @@ and so does a Python notebook with a few lines over `comm` (see the tests in
 
 ## Principles
 
-- **The frontend asks, and the kernel answers.** The kernel sends nothing when
-  code runs. The frontend knows when a cell has run, from the kernel's status,
-  and asks then, if it shows variables at all. A panel that is closed costs
-  the kernel nothing, and code never waits for a panel.
+- **The frontend asks, and the kernel answers.** The frontend knows when a cell
+  has run, from the kernel's status, and asks then, if it shows variables at all.
+  It can also ask for updates while code runs. A panel that is closed costs the
+  kernel nothing, and one that is open slows code down very little.
 - **Looking changes nothing.** The kernel describes variables without
   evaluating what isn't evaluated yet, such as R's promises and active
   bindings, or Python's properties. Nothing in this version changes a variable.
@@ -97,6 +97,7 @@ The frontend sends:
 ```
 
 - `request` identifies the request, among all the pages of the kernel.
+- `watch`, optional: asks for [updates while code runs](#updates-while-code-runs).
 - `hidden`: whether to include the variables that the language hides by
   convention, such as names that start with a dot in R.
 - `nodes`: what to list. Everything the frontend shows is in one request, so
@@ -188,6 +189,31 @@ A frontend that shows variables asks:
 It should have one request waiting at a time. A kernel answers between cells: when
 all the cells of a notebook run, the answer comes after the last one, and one is
 enough.
+
+## Updates while code runs
+
+A kernel reads no message while a cell runs, so a frontend can't ask then. A
+`list` request with `watch`, a string that identifies the frontend among all the
+pages of the kernel, asks the kernel to send what changes in its nodes while
+later code runs:
+
+```json
+{ "method": "update", "watch": "a81c", "nodes": [] }
+```
+
+`nodes` is as in an answer to the frontend's latest request with this `watch`,
+all of them, and replaces what the frontend knew of them.
+
+- Updates are optional. A kernel sends them when it can describe variables
+  safely, as between the top-level expressions of a cell in R, never in the
+  middle of an evaluation, and only as often as code isn't noticeably slower. It
+  sends none when nothing changed. A kernel that doesn't know `watch` ignores it.
+- So the frontend still asks when the kernel becomes idle: that answer is the
+  state after the cell.
+- `{ "method": "unwatch", "watch": "a81c" }` stops them. A frontend sends it when
+  it doesn't show these variables anymore. The kernel also stops when it opens a
+  new comm, and can forget the frontends that asked the longest ago, as a page
+  that closes says nothing.
 
 ## Lifecycle
 
