@@ -9,6 +9,8 @@ objects to show what they hold.
 > An experiment, discussed in
 > [r-jupyter/roadmap#4](https://github.com/r-jupyter/roadmap/issues/4).
 
+![The Variables panel next to an R notebook: a data frame, a model, a function, a promise that isn't evaluated, and a list opened to show its elements](docs/panel.png)
+
 ## Use
 
 With the R package
