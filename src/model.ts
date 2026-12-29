@@ -1,0 +1,318 @@
+import { UUID } from '@lumino/coreutils';
+import { Signal } from '@lumino/signaling';
+import type { ISignal } from '@lumino/signaling';
+
+import { isWithin, listRequest, pathId } from './protocol';
+import type {
+  INodeRequest,
+  INodeResult,
+  IOpen,
+  IScope,
+  IVariable,
+  Path
+} from './protocol';
+
+/** How many variables of a node to ask for, at first and each time more. */
+export const PAGE = 200;
+
+/** The most variables shown of a node. */
+export const MAX_COUNT = 1000;
+
+/** What the model needs of a comm: sending to the kernel. */
+export interface ISender {
+  send(data: Record<string, unknown>): void;
+}
+
+/** What a scope or a variable holds, as the kernel last said. */
+export interface INode {
+  total: number;
+  variables: IVariable[];
+}
+
+/** The variables of a kernel. */
+export interface IKernelVariables {
+  scopes: readonly IScope[];
+  /** The id of the scope shown. */
+  scope: string;
+  hidden: boolean;
+  /** Whether an answer of the kernel is awaited. */
+  pending: boolean;
+  /** What the kernel said of a request it couldn't answer, or ''. */
+  error: string;
+  /** What is at a path, or undefined when the kernel hasn't said. */
+  node(path: Path): INode | undefined;
+  isExpanded(path: Path): boolean;
+}
+
+/** The state of a kernel, from its newest comm. */
+class Entry implements IKernelVariables {
+  constructor(
+    public commId: string,
+    public sender: ISender,
+    public session: string,
+    public scopes: IScope[]
+  ) {
+    this.scope = scopes[0].id;
+  }
+
+  get pending(): boolean {
+    return this.request !== null;
+  }
+
+  node(path: Path): INode | undefined {
+    return this.nodes.get(pathId(path));
+  }
+
+  isExpanded(path: Path): boolean {
+    return this.expanded.has(pathId(path));
+  }
+
+  /** Forgets a node, and what is in it. */
+  forget(path: Path): void {
+    for (const paths of [this.nodes, this.expanded, this.counts]) {
+      for (const id of [...paths.keys()]) {
+        if (isWithin(JSON.parse(id), path)) {
+          paths.delete(id);
+        }
+      }
+    }
+  }
+
+  /** The nodes that show: the scope, and what is expanded from it. */
+  shown(): INodeRequest[] {
+    const out: INodeRequest[] = [];
+    const add = (path: Path) => {
+      const count = this.counts.get(pathId(path)) ?? PAGE;
+      out.push({ path, start: 0, count });
+    };
+    add([this.scope]);
+    const paths = [...this.expanded]
+      .map(id => JSON.parse(id) as string[])
+      .sort((a, b) => a.length - b.length);
+    for (const path of paths) {
+      const visible =
+        path[0] === this.scope &&
+        path.every(
+          (_, i) =>
+            i < 1 ||
+            i === path.length - 1 ||
+            this.isExpanded(path.slice(0, i + 1))
+        );
+      if (visible) {
+        add(path);
+      }
+    }
+    return out;
+  }
+
+  scope: string;
+  hidden = false;
+  error = '';
+  /** Whether code ran since the kernel was last asked. */
+  stale = true;
+  /** The request waiting for an answer. */
+  request: string | null = null;
+  readonly nodes = new Map<string, INode>();
+  readonly expanded = new Set<string>();
+  /** How many variables to ask of the nodes with more than a page. */
+  readonly counts = new Map<string, number>();
+}
+
+/**
+ * The variables of each kernel, by kernel id, and what the user expanded.
+ *
+ * It asks the kernel only when told to, by `refresh()`: whoever shows the
+ * variables does so when they are stale. One request waits at a time, and
+ * what changes meanwhile makes the variables stale again.
+ */
+export class VariablesModel {
+  /** Emitted with the id of a kernel whose variables, or state, changed. */
+  get changed(): ISignal<this, string> {
+    return this._changed;
+  }
+
+  get(kernelId: string | null): IKernelVariables | null {
+    return (kernelId !== null && this._kernels.get(kernelId)) || null;
+  }
+
+  /** The kernels that share their variables. */
+  kernels(): string[] {
+    return [...this._kernels.keys()];
+  }
+
+  /**
+   * A new comm. The kernel's process may be the same, as when another page
+   * connects to it: what is shown and expanded then stays.
+   */
+  open(kernelId: string, commId: string, sender: ISender, open: IOpen): void {
+    const entry = this._kernels.get(kernelId);
+    if (entry?.session === open.session) {
+      entry.commId = commId;
+      entry.sender = sender;
+      entry.request = null;
+      entry.stale = true;
+      this.scopes(kernelId, commId, open.scopes);
+      return;
+    }
+    this._kernels.set(
+      kernelId,
+      new Entry(commId, sender, open.session, open.scopes)
+    );
+    this._changed.emit(kernelId);
+  }
+
+  /** The kernel's comm closed: its variables are gone, if it was the newest. */
+  close(kernelId: string, commId: string): void {
+    if (this._latest(kernelId, commId)) {
+      this.removeKernel(kernelId);
+    }
+  }
+
+  /** The kernel restarted, died or shut down. */
+  removeKernel(kernelId: string): void {
+    if (this._kernels.delete(kernelId)) {
+      this._changed.emit(kernelId);
+    }
+  }
+
+  /** New scopes, as when the kernel stops in a function. */
+  scopes(kernelId: string, commId: string, scopes: IScope[]): void {
+    const entry = this._latest(kernelId, commId);
+    if (!entry) {
+      return;
+    }
+    const known = new Set(entry.scopes.map(scope => scope.id));
+    const ids = new Set(scopes.map(scope => scope.id));
+    for (const id of known) {
+      if (!ids.has(id)) {
+        entry.forget([id]);
+      }
+    }
+    entry.scopes = scopes;
+    if (!ids.has(entry.scope) || !known.has(scopes[0].id)) {
+      entry.scope = scopes[0].id;
+    }
+    entry.stale = true;
+    this._changed.emit(kernelId);
+  }
+
+  /** Code ran: the variables may have changed. */
+  touch(kernelId: string): void {
+    this._update(kernelId, () => undefined);
+  }
+
+  /** Asks the kernel for what is shown, if it may have changed. */
+  refresh(kernelId: string | null): void {
+    const entry = this._entry(kernelId);
+    if (kernelId === null || !entry?.stale || entry.request !== null) {
+      return;
+    }
+    const request = `${this._id}-${++this._requests}`;
+    entry.stale = false;
+    entry.request = request;
+    try {
+      entry.sender.send(listRequest(request, entry.hidden, entry.shown()));
+    } catch (reason) {
+      entry.request = null;
+      entry.error = `Could not ask the kernel: ${reason}`;
+    }
+    this._changed.emit(kernelId);
+  }
+
+  /** Asks again, even if an answer is awaited: it may never come. */
+  reload(kernelId: string): void {
+    this._update(kernelId, entry => {
+      entry.request = null;
+    });
+    this.refresh(kernelId);
+  }
+
+  /** The kernel answered: null for the nodes when it couldn't. */
+  answered(
+    kernelId: string,
+    commId: string,
+    request: string,
+    nodes: INodeResult[] | null,
+    message = ''
+  ): void {
+    const entry = this._latest(kernelId, commId);
+    // Every page gets the answers to the others.
+    if (!entry || entry.request !== request) {
+      return;
+    }
+    entry.request = null;
+    entry.error = nodes === null ? message || 'The kernel failed' : '';
+    for (const { path, content } of nodes ?? []) {
+      if (content) {
+        entry.nodes.set(pathId(path), {
+          total: content.total,
+          variables: content.variables
+        });
+      } else {
+        entry.forget(path);
+      }
+    }
+    this._changed.emit(kernelId);
+  }
+
+  setScope(kernelId: string, scope: string): void {
+    this._update(kernelId, entry => {
+      if (entry.scopes.some(({ id }) => id === scope)) {
+        entry.scope = scope;
+      }
+    });
+  }
+
+  setHidden(kernelId: string, hidden: boolean): void {
+    this._update(kernelId, entry => {
+      entry.hidden = hidden;
+    });
+  }
+
+  expand(kernelId: string, path: Path): void {
+    this._update(kernelId, entry => {
+      entry.expanded.add(pathId(path));
+    });
+  }
+
+  /** What was expanded in it stays so, for the next time it expands. */
+  collapse(kernelId: string, path: Path): void {
+    if (this._entry(kernelId)?.expanded.delete(pathId(path))) {
+      this._changed.emit(kernelId);
+    }
+  }
+
+  /** Asks for more variables of a node. */
+  more(kernelId: string, path: Path): void {
+    this._update(kernelId, entry => {
+      const id = pathId(path);
+      const count = (entry.counts.get(id) ?? PAGE) + PAGE;
+      entry.counts.set(id, Math.min(count, MAX_COUNT));
+    });
+  }
+
+  /** Changes what to ask, which makes the variables stale. */
+  private _update(kernelId: string, change: (entry: Entry) => void): void {
+    const entry = this._entry(kernelId);
+    if (entry) {
+      change(entry);
+      entry.stale = true;
+      this._changed.emit(kernelId);
+    }
+  }
+
+  private _entry(kernelId: string | null): Entry | undefined {
+    return kernelId === null ? undefined : this._kernels.get(kernelId);
+  }
+
+  private _latest(kernelId: string, commId: string): Entry | undefined {
+    const entry = this._kernels.get(kernelId);
+    return entry?.commId === commId ? entry : undefined;
+  }
+
+  private readonly _kernels = new Map<string, Entry>();
+  private readonly _changed = new Signal<this, string>(this);
+  /** Tells this page's requests from the others'. */
+  private readonly _id = UUID.uuid4();
+  private _requests = 0;
+}

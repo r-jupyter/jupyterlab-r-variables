@@ -1,0 +1,104 @@
+{
+  "open": {
+    "version": 1,
+    "session": "session-1",
+    "scopes": [
+      {
+        "id": "global",
+        "name": "Global environment",
+        "kind": "global"
+      }
+    ]
+  },
+  "result": {
+    "method": "list-result",
+    "request": "r1",
+    "status": "ok",
+    "nodes": [
+      {
+        "path": ["global"],
+        "status": "ok",
+        "total": 5,
+        "start": 0,
+        "variables": [
+          {
+            "key": "cars",
+            "name": "cars",
+            "kind": "table",
+            "type": "data.frame [6 × 3]",
+            "value": "mpg, cyl, disp",
+            "size": 1560,
+            "has_children": true
+          },
+          {
+            "key": "f",
+            "name": "f",
+            "kind": "function",
+            "type": "function",
+            "value": "function(x, y = 2)",
+            "size": 448,
+            "has_children": false
+          },
+          {
+            "key": "later",
+            "name": "later",
+            "kind": "promise",
+            "type": "promise",
+            "value": "",
+            "has_children": false
+          },
+          {
+            "key": "model",
+            "name": "model",
+            "kind": "list",
+            "type": "list [2]",
+            "value": "name = \"fit\", coef = dbl [2]",
+            "size": 816,
+            "has_children": true
+          },
+          {
+            "key": "words",
+            "name": "words",
+            "kind": "vector",
+            "type": "chr [200000]",
+            "value": "\"1\" \"2\" \"3\" \"4\" \"5\" \"6\" \"7\" \"8\" \"9\" \"10\" \"11\" \"12\" \"13\" \"14\" \"15\" \"16\" \"17\" \"18\" \"19\" \"20\"",
+            "truncated": true,
+            "size": 1600048,
+            "size_is_minimum": true,
+            "has_children": true
+          }
+        ]
+      },
+      {
+        "path": ["global", "model"],
+        "status": "ok",
+        "total": 2,
+        "start": 0,
+        "variables": [
+          {
+            "key": "1",
+            "name": "name",
+            "kind": "string",
+            "type": "chr",
+            "value": "\"fit\"",
+            "size": 112,
+            "has_children": false
+          },
+          {
+            "key": "2",
+            "name": "coef",
+            "kind": "vector",
+            "type": "dbl [2]",
+            "value": "1.5 2",
+            "size": 352,
+            "has_children": true
+          }
+        ]
+      },
+      {
+        "path": ["global", "nothing"],
+        "status": "gone"
+      }
+    ]
+  }
+}

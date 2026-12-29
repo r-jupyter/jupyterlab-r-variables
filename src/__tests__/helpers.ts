@@ -1,0 +1,66 @@
+import type { JupyterFrontEnd } from '@jupyterlab/application';
+import { Signal } from '@lumino/signaling';
+import { Widget } from '@lumino/widgets';
+
+import type { VariablesModel } from '../model';
+import { parseMessage, parseOpen } from '../protocol';
+import type { IOpen } from '../protocol';
+
+import sent from './answers.json';
+
+/** What the model sends to the kernel. */
+export interface IRequest {
+  method: string;
+  request: string;
+  hidden: boolean;
+  nodes: { path: string[]; start: number; count: number }[];
+}
+
+/** A comm to the kernel that keeps what it is sent. */
+export class FakeComm {
+  send(data: Record<string, unknown>): void {
+    this.requests.push(data as unknown as IRequest);
+  }
+
+  get last(): IRequest {
+    return this.requests[this.requests.length - 1];
+  }
+
+  /** The paths of the latest request. */
+  get paths(): string[] {
+    return this.last.nodes.map(node => node.path.join('/'));
+  }
+
+  readonly requests: IRequest[] = [];
+}
+
+/** What jupyter.variables opens the comm with. */
+export function opened(session = 'session-1'): IOpen {
+  const result = parseOpen({ ...sent.open, session });
+  if (!result.ok) {
+    throw new Error('invalid fixture');
+  }
+  return result.open;
+}
+
+/** Answers the latest request as jupyter.variables did. */
+export function answer(model: VariablesModel, comm: FakeComm): void {
+  const message = parseMessage(sent.result);
+  if (message?.method !== 'list-result') {
+    throw new Error('invalid fixture');
+  }
+  model.answered('k1', 'c1', comm.last.request, message.nodes);
+}
+
+/** A shell whose current widget is a notebook on kernel k1. */
+export function shell(): JupyterFrontEnd.IShell {
+  const widget = new Widget() as Widget & { sessionContext: unknown };
+  widget.sessionContext = {
+    session: { kernel: { id: 'k1' } },
+    kernelChanged: new Signal<unknown, unknown>({})
+  };
+  return {
+    currentWidget: widget,
+    currentChanged: new Signal<unknown, unknown>({})
+  } as unknown as JupyterFrontEnd.IShell;
+}
