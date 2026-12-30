@@ -1,0 +1,146 @@
+/* The pane under the variables, with the preview of the selected one. */
+
+.jp-r-VariableDetails {
+  border-top: 1px solid var(--jp-border-color1);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: var(--jp-r-variable-details, 40%);
+  position: relative;
+}
+
+.jp-r-VariableDetails-handle {
+  cursor: row-resize;
+  height: 7px;
+  left: 0;
+  position: absolute;
+  right: 0;
+  top: -4px;
+  touch-action: none;
+  z-index: 1;
+}
+
+.jp-r-VariableDetails-handle:hover,
+.jp-r-VariableDetails-handle:focus-visible {
+  background: var(--jp-brand-color2);
+  outline: none;
+}
+
+.jp-r-VariableDetails-header {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  padding: 4px 8px 0;
+}
+
+.jp-r-VariableDetails-name {
+  font-family: var(--jp-code-font-family);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jp-r-VariableDetails-type {
+  color: var(--jp-ui-font-color2);
+  font-size: var(--jp-ui-font-size0);
+  font-weight: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jp-r-VariableDetails-close {
+  margin-left: auto;
+  min-width: 24px;
+  padding: 0 4px;
+}
+
+.jp-r-VariableDetails-cells {
+  color: var(--jp-ui-font-color2);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--jp-ui-font-size0);
+  gap: 0 12px;
+  max-height: 4.5em;
+  overflow-y: auto;
+  padding: 0 8px 4px;
+}
+
+.jp-r-VariableDetails-link {
+  background: none;
+  border: none;
+  color: var(--jp-content-link-color);
+  cursor: pointer;
+  font-family: var(--jp-code-font-family);
+  font-size: inherit;
+  padding: 0;
+  white-space: pre;
+}
+
+.jp-r-VariableDetails-link:hover {
+  text-decoration: underline;
+}
+
+.jp-r-VariableDetails-content {
+  flex: auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.jp-r-VariableDetails-text {
+  font-family: var(--jp-code-font-family);
+  font-size: var(--jp-code-font-size);
+  margin: 0;
+  overflow-wrap: anywhere;
+  padding: 4px 8px;
+  white-space: pre-wrap;
+}
+
+.jp-r-VariableDetails-line {
+  padding-left: var(--jp-r-variable-indent);
+  text-indent: calc(-1 * var(--jp-r-variable-indent));
+}
+
+.jp-r-VariableDetails-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: var(--jp-code-font-family);
+  font-size: var(--jp-ui-font-size0);
+}
+
+.jp-r-VariableDetails-table th,
+.jp-r-VariableDetails-table td {
+  max-width: 240px;
+  overflow: hidden;
+  padding: 1px 8px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jp-r-VariableDetails-table [data-kind='number'] {
+  text-align: right;
+}
+
+.jp-r-VariableDetails-table thead th,
+.jp-r-VariableDetails-table thead td {
+  background: var(--jp-layout-color1);
+  box-shadow: inset 0 -1px var(--jp-border-color2);
+  position: sticky;
+  top: 0;
+}
+
+.jp-r-VariableDetails-table thead .jp-r-VariableDetails-type {
+  display: block;
+}
+
+.jp-r-VariableDetails-table tbody th {
+  color: var(--jp-ui-font-color2);
+  font-weight: normal;
+}
+
+.jp-r-VariableDetails-table .jp-mod-missing {
+  color: var(--jp-ui-font-color3);
+  font-style: italic;
+}

@@ -9,7 +9,7 @@ objects to show what they hold.
 > An experiment, discussed in
 > [r-jupyter/roadmap#4](https://github.com/r-jupyter/roadmap/issues/4).
 
-![The Variables panel next to an R notebook, with an icon for each kind of variable, in groups: data, values and functions. An R6 object is opened to show its private fields, and the variable that the last cell changed is highlighted](docs/panel.png)
+![The Variables panel next to an R notebook, with the variables in groups: data, values and functions. Under them, the first rows of the selected data frame, with links to the cells that define and use it](docs/panel.png)
 
 ## Use
 
@@ -19,6 +19,10 @@ With the R package
 variables of the current notebook or console, and follows them as cells run.
 
 - Click a variable, or press the right arrow, to see what it holds.
+- The pane at the bottom previews the selected variable: the first rows of a data
+  frame, the source of a function, a whole string, or an outline of an object. It
+  also links to the cells that define and use it, as their code tells. Close it, or
+  show it again with the button at the top.
 - Icons tell data frames, lists, vectors, functions, objects and what isn't
   evaluated apart. **Group** shows data, values and functions apart.
 - What a cell creates or changes is highlighted for a moment.

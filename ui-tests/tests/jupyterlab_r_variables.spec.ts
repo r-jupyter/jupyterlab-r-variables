@@ -64,9 +64,20 @@ const CODE: Record<string, Record<Step, string>> = {
       '        return',
       '    _asked += 1',
       '    _view = data',
-      '    _comm.send({"method": "list-result", "request": data["request"],',
-      '                "status": "ok",',
-      '                "nodes": [_node(node) for node in data["nodes"]]})',
+      '    result = {"method": "list-result", "request": data["request"],',
+      '              "status": "ok",',
+      '              "nodes": [_node(node) for node in data["nodes"]]}',
+      '    if "preview" in data:',
+      '        path = data["preview"]["path"]',
+      '        result["preview"] = {"path": path, "status": "ok",',
+      '            "kind": "text", "text": repr(globals().get(path[1]))}',
+      '    if "code" in data:',
+      '        result["code"] = [{"id": cell["id"], "defines": [',
+      '            name for name in ("answer", "model", "words")',
+      '            if f"{name} = " in cell["text"]], "uses": [',
+      '            name for name in ("model",)',
+      '            if f"{name}[" in cell["text"]]} for cell in data["code"]]',
+      '    _comm.send(result)',
       '_comm = create_comm(target_name="r-jupyter.variables", data={',
       '    "version": 1, "session": "py",',
       '    "scopes": [{"id": "global", "name": "Global", "kind": "global"}]})',
@@ -105,6 +116,7 @@ const CODE: Record<string, Record<Step, string>> = {
     setup: 'library(jupyter.variables)',
     assign: [
       'answer <- 42',
+      'cars <- datasets::mtcars',
       'model <- list(name = "fit", coef = c(1.5, 2.5))',
       'words <- as.character(0:299)',
       'delayedAssign("later", stop("evaluated"))'
@@ -388,4 +400,55 @@ test('attached packages are browsed too', async ({ page, tmpPath }) => {
     panel(page).locator('.jp-r-Variable', { hasText: 'abbreviate' })
   ).toBeVisible();
   await expect(panel(page)).not.toContainText('lazyLoadDBfetch');
+});
+
+test('the selected variable has a preview, and links to its cells', async ({
+  page,
+  tmpPath
+}) => {
+  test.setTimeout(120000);
+  await openNotebook(page, tmpPath);
+  await showPanel(page);
+  await run(page, 'setup');
+  await run(page, 'assign');
+  const details = panel(page).locator('.jp-r-VariableDetails');
+  await expect(details).toBeHidden();
+
+  await row(page, 'answer').locator('td').nth(1).click();
+  await expect(row(page, 'answer')).toHaveAttribute('aria-selected', 'true');
+  await expect(details.locator('pre')).toHaveText('42');
+  // By a click on its name, which also expands it.
+  await row(page, 'model').locator('td').first().click();
+  await expect(coef(page)).toBeVisible();
+  await expect(details.locator('pre')).toContainText('2.5');
+
+  // It follows the code.
+  await run(page, 'change');
+  await expect(details.locator('pre')).toContainText('99.5');
+
+  const links = details.locator('.jp-r-VariableDetails-links');
+  await expect(links.first()).toContainText('Defined in [2]');
+  await expect(links.last()).toContainText('Used in [3]');
+  await links.first().getByRole('button').first().click();
+  await expect(cells(page).nth(STEPS.indexOf('assign'))).toHaveClass(
+    /jp-mod-active/
+  );
+
+  await details.getByTitle('Close the preview').click();
+  await expect(details).toBeHidden();
+  await panel(page).getByTitle('Preview the selected variable').click();
+  await expect(details).toBeVisible();
+});
+
+test('a data frame shows its first rows', async ({ page, tmpPath }) => {
+  test.skip(KERNEL !== 'xr', 'the Python kernel here has no tables');
+  test.setTimeout(120000);
+  await openNotebook(page, tmpPath);
+  await showPanel(page);
+  await run(page, 'setup');
+  await run(page, 'assign');
+  await row(page, 'cars').locator('td').nth(1).click();
+  const table = panel(page).locator('.jp-r-VariableDetails-table');
+  await expect(table.locator('tbody tr')).toHaveCount(32);
+  await expect(table).toContainText('Mazda RX4');
 });

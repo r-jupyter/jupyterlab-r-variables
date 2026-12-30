@@ -207,3 +207,105 @@ describe('VariablesModel', () => {
     expect(changed).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('the selected variable', () => {
+  const text = (path: string[], text: string) => ({
+    path,
+    preview: { kind: 'text' as const, text, truncated: false }
+  });
+  const CARS = ['global', 'cars'];
+
+  function selected() {
+    const { model, comm } = setup();
+    model.refresh('k1');
+    answer(model, comm);
+    model.select('k1', CARS);
+    model.refresh('k1');
+    return { model, comm, kernel: () => model.get('k1')! };
+  }
+
+  it('has a preview, asked with the variables', () => {
+    const { model, comm, kernel } = selected();
+    expect(comm.requests[0].preview).toBeUndefined();
+    expect(comm.last.preview).toEqual({ path: CARS });
+    expect(kernel().preview).toBeNull();
+    answer(model, comm, text(CARS, 'a'));
+    expect(kernel().preview).toMatchObject({ text: 'a' });
+    model.updated('k1', 'c1', comm.last.watch, [], text(CARS, 'b'));
+    expect(kernel().preview).toMatchObject({ text: 'b' });
+    // Of what was selected before.
+    model.select('k1', MODEL);
+    model.updated('k1', 'c1', comm.last.watch, [], text(CARS, 'c'));
+    expect(kernel().preview).toBeNull();
+    // The same again asks for nothing.
+    model.refresh('k1');
+    answer(model, comm, text(MODEL, 'd'));
+    const { length } = comm.requests;
+    model.select('k1', MODEL);
+    model.refresh('k1');
+    expect(comm.requests).toHaveLength(length);
+  });
+
+  it('says when the kernel gives no preview', () => {
+    const { model, comm, kernel } = selected();
+    answer(model, comm);
+    expect(kernel().preview).toMatchObject({ kind: 'none' });
+  });
+
+  it('is none when it is gone, or its parent when it hides', () => {
+    const { model, comm, kernel } = selected();
+    model.updated('k1', 'c1', comm.last.watch, [
+      { path: ['global'], content: { total: 0, start: 0, variables: [] } }
+    ]);
+    expect(kernel().selected).toBeNull();
+
+    model.expand('k1', MODEL);
+    model.select('k1', [...MODEL, '2']);
+    model.collapse('k1', MODEL);
+    expect(kernel().selected).toEqual(MODEL);
+  });
+
+  it('is linked to cells, whose code is asked once', () => {
+    const { model, comm } = setup();
+    let cells = [
+      { id: 'a', text: 'cars <- 1' },
+      { id: 'b', text: 'cars' }
+    ];
+    const refresh = () => {
+      model.touch('k1');
+      model.refresh('k1', () => cells);
+    };
+    refresh();
+    expect(comm.last.code).toBeUndefined();
+    answer(model, comm);
+    model.select('k1', CARS);
+    refresh();
+    expect(comm.last.code).toEqual(cells);
+    answer(model, comm, null, [
+      { id: 'a', defines: ['cars'], uses: [] },
+      { id: 'b', defines: [], uses: ['cars'] }
+    ]);
+    const links = () => model.get('k1')?.cells([...CARS, '1']);
+    expect(links()).toEqual({ defines: ['a'], uses: ['b'] });
+    refresh();
+    expect(comm.last.code).toBeUndefined();
+    answer(model, comm);
+    // One is gone, and the other changed.
+    cells = [{ id: 'b', text: 'cars <- 2' }];
+    refresh();
+    expect(comm.last.code).toEqual(cells);
+    answer(model, comm, null, [{ id: 'b', defines: ['cars'], uses: [] }]);
+    expect(links()).toEqual({ defines: ['b'], uses: [] });
+  });
+
+  it('asks no more code of a kernel that reads none', () => {
+    const { model, comm } = selected();
+    answer(model, comm);
+    for (const code of [[{ id: 'a', text: 'x' }], undefined]) {
+      model.touch('k1');
+      model.refresh('k1', () => [{ id: 'a', text: 'x' }]);
+      expect(comm.last.code).toEqual(code);
+      answer(model, comm);
+    }
+  });
+});

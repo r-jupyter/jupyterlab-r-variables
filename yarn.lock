@@ -1387,7 +1387,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@jupyterlab/cells@npm:^4.7.0":
+"@jupyterlab/cells@npm:^4.0.0, @jupyterlab/cells@npm:^4.7.0":
   version: 4.7.0
   resolution: "@jupyterlab/cells@npm:4.7.0"
   dependencies:
@@ -2491,6 +2491,7 @@ __metadata:
     "@jupyter/eslint-plugin": ^1.4.0
     "@jupyterlab/application": ^4.0.0
     "@jupyterlab/apputils": ^4.0.0
+    "@jupyterlab/cells": ^4.0.0
     "@jupyterlab/console": ^4.0.0
     "@jupyterlab/notebook": ^4.0.0
     "@jupyterlab/services": ^7.0.0

@@ -4,12 +4,16 @@ import type { ISignal } from '@lumino/signaling';
 
 import { isWithin, listRequest, pathId, unwatchRequest } from './protocol';
 import type {
+  ICode,
+  ICodeLinks,
   INodeRequest,
   INodeResult,
   IOpen,
+  IPreviewResult,
   IScope,
   IVariable,
-  Path
+  Path,
+  Preview
 } from './protocol';
 
 /** How many variables of a node to ask for, at first and each time more. */
@@ -50,6 +54,16 @@ export interface IKernelVariables {
    * null when it wasn't lately.
    */
   changedSince(path: Path): number | null;
+  /** The path of the variable selected in the scope, or null. */
+  readonly selected: Path | null;
+  /** The preview of the selected variable, or null until the kernel gives it. */
+  readonly preview: Preview | null;
+  /**
+   * The ids of the cells that define a variable, and of those that use it, as
+   * their code was when the kernel was last asked. None for a variable that
+   * isn't of the session's.
+   */
+  cells(path: Path): { defines: string[]; uses: string[] };
 }
 
 /** Whether the kernel describes a variable in the same way. */
@@ -91,8 +105,64 @@ class Entry implements IKernelVariables {
     return since < CHANGED_FOR ? since : null;
   }
 
+  get selected(): Path | null {
+    return this.selection?.[0] === this.scope ? this.selection : null;
+  }
+
+  get preview(): Preview | null {
+    return this.selected && this.previewed;
+  }
+
+  cells(path: Path): { defines: string[]; uses: string[] } {
+    const scope = this.scopes.find(({ id }) => id === path[0]);
+    const having = (names: 'defines' | 'uses') =>
+      scope?.kind === 'global' && path.length > 1
+        ? [...this.links]
+            .filter(([, { links }]) => links[names].includes(path[1]))
+            .map(([id]) => id)
+        : [];
+    return { defines: having('defines'), uses: having('uses') };
+  }
+
+  select(path: Path | null): void {
+    this.selection = path;
+    this.previewed = null;
+  }
+
+  /** Of these cells, those whose links aren't known: they are now asked. */
+  unread(cells: ICode[]): ICode[] {
+    if (!this.selected || !this.readsCode) {
+      return [];
+    }
+    const ids = new Set(cells.map(({ id }) => id));
+    for (const id of [...this.links.keys()]) {
+      if (!ids.has(id)) {
+        this.links.delete(id);
+      }
+    }
+    return cells.filter(({ id, text }) => this.links.get(id)?.text !== text);
+  }
+
+  /** The answer to what was asked of the code of cells. */
+  read(code: ICodeLinks[] | null): void {
+    if (code === null) {
+      this.readsCode = this.asked.length === 0;
+      return;
+    }
+    const texts = new Map(this.asked.map(({ id, text }) => [id, text]));
+    for (const links of code) {
+      const text = texts.get(links.id);
+      if (text !== undefined) {
+        this.links.set(links.id, { text, links });
+      }
+    }
+  }
+
   /** Forgets a node, and what is in it. */
   forget(path: Path): void {
+    if (this.selection && isWithin(this.selection, path)) {
+      this.select(null);
+    }
     for (const paths of [
       this.nodes,
       this.expanded,
@@ -151,9 +221,20 @@ class Entry implements IKernelVariables {
   readonly changes = new Map<string, number>();
   /** Whether what is new in the next answer was only hidden before. */
   unhidden = false;
+  /** The path of the variable last selected, in any scope. */
+  selection: Path | null = null;
+  previewed: Preview | null = null;
+  /** The id of the path whose preview was last asked, or null. */
+  askedPreview: string | null = null;
+  /** The cells whose code was last asked. */
+  asked: ICode[] = [];
+  /** Whether the kernel reads code, as far as is known. */
+  readsCode = true;
+  /** What the kernel said of the code of cells, by id. */
+  readonly links = new Map<string, { text: string; links: ICodeLinks }>();
 
-  /** What the kernel says of nodes, which may be gone. */
-  receive(nodes: INodeResult[]): void {
+  /** What the kernel says of nodes, which may be gone, and of the selected. */
+  receive(nodes: INodeResult[], preview: IPreviewResult | null): void {
     for (const { path, content } of nodes) {
       if (content) {
         this._compare(path, content.variables);
@@ -164,6 +245,16 @@ class Entry implements IKernelVariables {
       } else {
         this.forget(path);
       }
+    }
+    if (!this.selection) {
+      return;
+    }
+    const parent = this.node(this.selection.slice(0, -1));
+    const key = this.selection[this.selection.length - 1];
+    if (parent && !parent.variables.some(variable => variable.key === key)) {
+      this.select(null);
+    } else if (preview && pathId(preview.path) === pathId(this.selection)) {
+      this.previewed = preview.preview;
     }
   }
 
@@ -277,9 +368,10 @@ export class VariablesModel {
 
   /**
    * Asks the kernel for what is shown, if it may have changed, and for its
-   * updates.
+   * updates. When a variable is selected, also for its preview, and for what the
+   * cells that changed define and use.
    */
-  refresh(kernelId: string | null): void {
+  refresh(kernelId: string | null, cells: () => ICode[] = () => []): void {
     const entry = this._entry(kernelId);
     if (kernelId === null || !entry || entry.request !== null) {
       return;
@@ -291,9 +383,18 @@ export class VariablesModel {
     entry.stale = false;
     entry.watching = true;
     entry.request = request;
+    entry.asked = entry.selected ? entry.unread(cells()) : [];
+    entry.askedPreview = entry.selected && pathId(entry.selected);
     try {
       entry.sender.send(
-        listRequest(request, this._id, entry.hidden, entry.shown())
+        listRequest(
+          request,
+          this._id,
+          entry.hidden,
+          entry.shown(),
+          entry.selected,
+          entry.asked
+        )
       );
     } catch (reason) {
       entry.request = null;
@@ -303,11 +404,11 @@ export class VariablesModel {
   }
 
   /** Asks again, even if an answer is awaited: it may never come. */
-  reload(kernelId: string): void {
+  reload(kernelId: string, cells?: () => ICode[]): void {
     this._update(kernelId, entry => {
       entry.request = null;
     });
-    this.refresh(kernelId);
+    this.refresh(kernelId, cells);
   }
 
   /** The kernel answered: null for the nodes when it couldn't. */
@@ -316,7 +417,9 @@ export class VariablesModel {
     commId: string,
     request: string,
     nodes: INodeResult[] | null,
-    message = ''
+    message = '',
+    preview: IPreviewResult | null = null,
+    code: ICodeLinks[] | null = null
   ): void {
     const entry = this._latest(kernelId, commId);
     // Every page gets the answers to the others.
@@ -325,9 +428,18 @@ export class VariablesModel {
     }
     entry.request = null;
     entry.error = nodes === null ? message || 'The kernel failed' : '';
-    entry.receive(nodes ?? []);
+    entry.receive(nodes ?? [], preview);
     if (nodes !== null) {
       entry.unhidden = false;
+      entry.read(code);
+      if (
+        !preview &&
+        entry.selection &&
+        entry.askedPreview === pathId(entry.selection)
+      ) {
+        const message = 'This kernel gives no preview.';
+        entry.previewed = { kind: 'none', message };
+      }
     }
     this._changed.emit(kernelId);
   }
@@ -340,12 +452,13 @@ export class VariablesModel {
     kernelId: string,
     commId: string,
     watch: string,
-    nodes: INodeResult[]
+    nodes: INodeResult[],
+    preview: IPreviewResult | null = null
   ): void {
     const entry = this._latest(kernelId, commId);
     // Every page gets the updates of the others.
     if (entry?.watching && watch === this._id) {
-      entry.receive(nodes);
+      entry.receive(nodes, preview);
       this._changed.emit(kernelId);
     }
   }
@@ -378,16 +491,37 @@ export class VariablesModel {
     });
   }
 
+  /** Selects the variable to preview, or none. */
+  select(kernelId: string, path: Path | null): void {
+    const selected = this._entry(kernelId)?.selected ?? null;
+    if ((selected && pathId(selected)) !== (path && pathId(path))) {
+      this._update(kernelId, entry => entry.select(path));
+    }
+  }
+
   expand(kernelId: string, path: Path): void {
     this._update(kernelId, entry => {
       entry.expanded.add(pathId(path));
     });
   }
 
-  /** What was expanded in it stays so, for the next time it expands. */
+  /**
+   * What was expanded in it stays so, for the next time it expands. When what is
+   * selected hides, the variable that holds it is selected.
+   */
   collapse(kernelId: string, path: Path): void {
-    if (this._entry(kernelId)?.expanded.delete(pathId(path))) {
-      this._changed.emit(kernelId);
+    const entry = this._entry(kernelId);
+    if (entry?.expanded.delete(pathId(path))) {
+      const { selected } = entry;
+      if (
+        selected &&
+        selected.length > path.length &&
+        isWithin(selected, path)
+      ) {
+        this.select(kernelId, path);
+      } else {
+        this._changed.emit(kernelId);
+      }
     }
   }
 

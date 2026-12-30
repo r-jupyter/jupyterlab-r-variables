@@ -74,7 +74,9 @@ describe('parseMessage', () => {
       method: 'list-result',
       request: 'r1',
       nodes: null,
-      message: 'no'
+      message: 'no',
+      preview: null,
+      code: null
     });
     expect(parseMessage({ method: 'scopes', scopes: [{ id: 'a' }] })).toEqual({
       method: 'scopes',
@@ -92,9 +94,58 @@ describe('parseMessage', () => {
     ).toEqual({
       method: 'update',
       watch: 'a',
-      nodes: [{ path: ['global'], content: null }]
+      nodes: [{ path: ['global'], content: null }],
+      preview: null
     });
     expect(parseMessage({ method: 'update', nodes: [] })).toBeNull();
+  });
+
+  it('reads previews', () => {
+    const read = (preview: unknown) => {
+      const message = parseMessage({
+        method: 'update',
+        watch: 'a',
+        nodes: [],
+        preview
+      });
+      return message?.method === 'update' ? message.preview : null;
+    };
+    const path = ['global', 'x'];
+    expect(
+      read({ path, status: 'ok', kind: 'text', text: 'a', truncated: true })
+    ).toEqual({ path, preview: { kind: 'text', text: 'a', truncated: true } });
+    expect(
+      read({
+        path,
+        status: 'ok',
+        kind: 'table',
+        rows: 3,
+        columns: 2,
+        content: [{ name: 'a', values: ['1', 'NA'], missing: [1] }]
+      })?.preview
+    ).toEqual({
+      kind: 'table',
+      rows: 3,
+      columns: 2,
+      content: [
+        {
+          name: 'a',
+          type: '',
+          kind: 'other',
+          values: ['1', 'NA'],
+          missing: [1]
+        }
+      ],
+      rowNames: null
+    });
+    expect(read({ path, status: 'error', message: 'no' })?.preview).toEqual({
+      kind: 'none',
+      message: 'no'
+    });
+    expect(read({ path, status: 'ok', kind: 'later' })?.preview.kind).toBe(
+      'none'
+    );
+    expect(read(undefined)).toBeNull();
   });
 
   it('ignores what it does not know', () => {
