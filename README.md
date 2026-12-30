@@ -39,6 +39,15 @@ it can't change the session. It asks the kernel when a cell has run, and only
 while it is visible. While a cell runs, R sends what changed after each of its
 top-level expressions.
 
+### Where R stops
+
+When R stops at `browser()`, or in a function under `debug()`, the panel shows the
+variables of that function, and follows each step. When the function returns, it
+goes back to the global environment. What the variables hold can't be opened until
+the cell has run. This needs xeus-r 1.1.0.
+
+![A notebook stopped at the prompt of `browser()`, in a function, after four steps. The Variables panel shows the variables of the function, and highlights the one that the last step created](docs/browser.png)
+
 ## Install
 
 It is not released yet. See [CONTRIBUTING.md](CONTRIBUTING.md) to build it. It
