@@ -107,6 +107,8 @@ The frontend sends:
     then the `key` of what it holds, and so on. `["global"]` is the scope.
   - `start`, from 0, and `count` say which part. The kernel can give fewer.
     They are 0 and 200 when missing.
+- `preview`, optional: asks for more of one variable, see [Previews](#previews).
+- `code`, optional: asks which variables cells use, see [Cells](#cells).
 
 The kernel answers, once it is idle:
 
@@ -176,6 +178,78 @@ isn't evaluated, `promise`, `active`, `missing` and `dots`. The `value` of a
 it doesn't know as `other`.
 
 The protocol never gives `null` a meaning: a field without a value is missing.
+
+## Previews
+
+With `"preview": { "path": ["global", "cars"] }`, a `list` request also asks for
+more of one variable than its summary, as for the one that the user selected. The
+answer then has a `preview`, and so have the updates that follow it:
+
+```json
+{
+  "path": ["global", "cars"],
+  "status": "ok",
+  "kind": "table",
+  "rows": 32,
+  "columns": 11,
+  "content": [
+    {
+      "name": "mpg",
+      "type": "dbl",
+      "kind": "number",
+      "values": ["21.0", "NA"],
+      "missing": [1]
+    }
+  ],
+  "row_names": ["Mazda RX4", "Mazda RX4 Wag"]
+}
+```
+
+- `status` is `"ok"`, `"gone"` as for nodes, or `"error"`, with a `message`.
+- `kind` is `"table"` or `"text"`. A frontend shows no preview of a kind it
+  doesn't know.
+- A `table` has the first rows of its first columns. `rows` and `columns` say how
+  many there are in all, `content` has the columns, and `row_names`, optional, the
+  names of these rows. Each column has the `type` and `kind` of its elements, as
+  for variables, its `values`, short text on one line, and the positions of the
+  values that are `missing`, from 0, optional.
+- A `text` has a `text` of several lines, for a font of fixed width: the source of
+  a function, a whole string, or an outline of what an object holds. With
+  `truncated`, there is more.
+
+The principles hold: a preview evaluates nothing, and is bounded. A kernel that has
+no previews ignores the request for one: its answer has none.
+
+## Cells
+
+Which cells define a variable, and which use it? The kernel knows its language,
+and the frontend has the cells. With `code`, a `list` request asks:
+
+```json
+"code": [
+  { "id": "b3d1", "text": "cars <- subset(mtcars, cyl == n)" }
+]
+```
+
+and the answer says, for each:
+
+```json
+"code": [
+  { "id": "b3d1", "defines": ["cars"], "uses": ["subset", "mtcars", "cyl", "n"] }
+]
+```
+
+- `id` is the frontend's, for a cell.
+- `defines` has the keys of the variables of the global scope that the code creates
+  or changes, and `uses` those that it reads before it defines them. They need not
+  exist: the frontend looks there for the variables that it shows.
+- The kernel reads the code, and never runs it. So this is a guess, that misses what
+  only running the code would tell.
+- Code that the kernel can't read has empty arrays.
+
+A frontend sends only the cells that changed since it last asked, and only if it
+shows the links. A kernel that doesn't read code gives no `code`, and the frontend
+stops asking.
 
 ## When to ask
 

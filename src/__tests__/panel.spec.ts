@@ -5,7 +5,7 @@ import { VariablesModel } from '../model';
 import { VariablesPanel, arrange, formatSize } from '../panel';
 import { parseVariable } from '../protocol';
 import type { IVariable } from '../protocol';
-import { FakeComm, answer, opened, shell } from './helpers';
+import { FakeComm, answer, notebookOf, opened, shell } from './helpers';
 
 /** A panel, whose variables are in the order of the kernel unless grouped. */
 function setup(grouped = false) {
@@ -354,5 +354,120 @@ describe('arrange', () => {
     expect(sorted.map(x => x.name)).toEqual(['a', 'b']);
     expect(variables.map(x => x.name)).toEqual(['b', 'a']);
     expect(arrange(variables, '', null)).toEqual(variables);
+  });
+});
+
+describe('the preview', () => {
+  const CARS = ['global', 'cars'];
+  const details = (node: HTMLElement) =>
+    node.querySelector<HTMLElement>('.jp-r-VariableDetails')!;
+  const table = {
+    path: CARS,
+    preview: {
+      kind: 'table' as const,
+      rows: 1000,
+      columns: 1,
+      content: [
+        {
+          name: 'mpg',
+          type: 'dbl',
+          kind: 'number',
+          values: ['21', 'NA'],
+          missing: [1]
+        }
+      ],
+      rowNames: ['Mazda', 'Fiat']
+    }
+  };
+
+  it('shows the variable that is clicked', () => {
+    const { model, comm, node } = setup();
+    answer(model, comm);
+    expect(details(node).hidden).toBe(true);
+    row(node, 'cars').querySelectorAll('td')[1].click();
+    expect(comm.last.preview).toEqual({ path: CARS });
+    expect(details(node).hidden).toBe(false);
+    expect(details(node).textContent).toContain('Waiting for the kernel');
+    answer(model, comm, table);
+    expect(row(node, 'cars').getAttribute('aria-selected')).toBe('true');
+    const text = Array.from(details(node).querySelectorAll('tbody tr')).map(
+      tr => Array.from(tr.children).map(x => x.textContent)
+    );
+    expect(text).toEqual([
+      ['Mazda', '21'],
+      ['Fiat', 'NA']
+    ]);
+    expect(details(node).querySelectorAll('.jp-mod-missing')).toHaveLength(1);
+    expect(details(node).textContent).toContain('First 2 of 1,000 rows');
+  });
+
+  it('shows text by line, indented', () => {
+    const { model, comm, node } = setup();
+    answer(model, comm);
+    row(node, 'cars').querySelectorAll('td')[1].click();
+    const text = (text: string) => ({
+      path: CARS,
+      preview: { kind: 'text' as const, text, truncated: true }
+    });
+    answer(model, comm, text('a\n  b'));
+    const lines = details(node).querySelectorAll<HTMLElement>('pre div');
+    expect(Array.from(lines).map(x => x.textContent)).toEqual(['a', '  b']);
+    expect(lines[1].style.getPropertyValue('--jp-r-variable-indent')).toBe(
+      '6ch'
+    );
+    expect(details(node).textContent).toContain('There is more');
+    model.updated('k1', 'c1', comm.last.watch, [], text(''));
+    expect(details(node).textContent).toContain('Empty.');
+  });
+
+  it('follows the keyboard, and says what is not evaluated', () => {
+    const { model, comm, node } = setup();
+    answer(model, comm);
+    row(node, 'f').focus();
+    press('ArrowDown');
+    expect(comm.last.preview).toEqual({ path: ['global', 'later'] });
+    expect(details(node).textContent).toContain('Not evaluated');
+  });
+
+  it('closes, and then asks for nothing', () => {
+    const { model, comm, node } = setup();
+    answer(model, comm);
+    row(node, 'cars').querySelectorAll('td')[1].click();
+    answer(model, comm, table);
+    details(node)
+      .querySelector<HTMLElement>('.jp-r-VariableDetails-close')!
+      .click();
+    expect(details(node).hidden).toBe(true);
+    answer(model, comm);
+    row(node, 'f').querySelectorAll('td')[1].click();
+    expect(details(node).hidden).toBe(true);
+    model.reload('k1');
+    expect(comm.last.preview).toBeUndefined();
+    answer(model, comm);
+    node.querySelector<HTMLElement>('.jp-r-VariablesPanel-preview')!.click();
+    expect(comm.last.preview).toEqual({ path: ['global', 'f'] });
+  });
+
+  it('links to the cells of the notebook', () => {
+    const { widget, notebook } = notebookOf(['cars <- 1', 'cars', 'x']);
+    const model = new VariablesModel();
+    const comm = new FakeComm();
+    const panel = new VariablesPanel(model, new CurrentKernel(shell(widget)));
+    Widget.attach(panel, document.body);
+    model.open('k1', 'c1', comm, opened());
+    answer(model, comm);
+    row(panel.node, 'cars').querySelectorAll('td')[1].click();
+    expect(comm.last.code?.map(({ id }) => id)).toEqual(['0', '1', '2']);
+    answer(model, comm, table, [
+      { id: '0', defines: ['cars'], uses: [] },
+      { id: '1', defines: [], uses: ['cars'] },
+      { id: '2', defines: [], uses: ['x'] }
+    ]);
+    const links = details(panel.node).querySelector(
+      '.jp-r-VariableDetails-cells'
+    )!;
+    expect(links.textContent).toBe('Defined in [1]Used in [ ]');
+    links.querySelectorAll('button')[1].click();
+    expect(notebook.activeCellIndex).toBe(1);
   });
 });

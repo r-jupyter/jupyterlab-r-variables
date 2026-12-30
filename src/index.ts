@@ -84,10 +84,18 @@ function registerTarget(
     comm.onMsg = msg => {
       const message = parseMessage(msg.content.data);
       if (message?.method === 'list-result') {
-        const { request, nodes } = message;
-        model.answered(kernelId, commId, request, nodes, message.message);
+        model.answered(
+          kernelId,
+          commId,
+          message.request,
+          message.nodes,
+          message.message,
+          message.preview,
+          message.code
+        );
       } else if (message?.method === 'update') {
-        model.updated(kernelId, commId, message.watch, message.nodes);
+        const { watch, nodes, preview } = message;
+        model.updated(kernelId, commId, watch, nodes, preview);
       } else if (message?.method === 'scopes') {
         model.scopes(kernelId, commId, message.scopes);
       }

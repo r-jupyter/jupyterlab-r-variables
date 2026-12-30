@@ -1,8 +1,10 @@
-import { refreshIcon } from '@jupyterlab/ui-components';
+import { inspectorIcon, refreshIcon } from '@jupyterlab/ui-components';
 import type { Message } from '@lumino/messaging';
 import { Signal } from '@lumino/signaling';
 import { Widget } from '@lumino/widgets';
 
+import { DetailsPane } from './details';
+import { element } from './dom';
 import { GROUPS, kindGroup, kindIcon } from './kinds';
 import type { CurrentKernel } from './jupyterlab';
 import { MAX_COUNT } from './model';
@@ -24,18 +26,9 @@ const COLUMNS: { name: string; label: string; sort: ISort['by'] | null }[] = [
   { name: 'size', label: 'Size', sort: 'size' }
 ];
 
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text?: string
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  return node;
-}
+/** How many columns show in the narrowest panel. A cell that spans hidden ones
+ * would make them take space. */
+const ALWAYS = 2;
 
 /** A size for people, such as 1.2 kB. */
 export function formatSize(variable: IVariable): string {
@@ -107,9 +100,20 @@ export class VariablesPanel extends Widget {
     this._refresh.setAttribute('aria-label', this._refresh.title);
     refreshIcon.element({ container: this._refresh });
     this._refresh.addEventListener('click', () =>
-      this._withKernel(id => _model.reload(id))
+      this._withKernel(id => _model.reload(id, this._cells))
     );
-    header.append(this._scope, this._refresh);
+    this._preview = element(
+      'button',
+      'jp-Button jp-mod-minimal jp-r-VariablesPanel-preview'
+    );
+    this._preview.type = 'button';
+    this._preview.title = 'Preview the selected variable';
+    this._preview.setAttribute('aria-label', this._preview.title);
+    inspectorIcon.element({ container: this._preview });
+    this._preview.addEventListener('click', () =>
+      this._setPreviewing(!this._previewing)
+    );
+    header.append(this._scope, this._preview, this._refresh);
 
     this._tools = element('div', 'jp-r-VariablesPanel-tools');
     this._filter = element('input', 'jp-mod-styled jp-r-VariablesPanel-filter');
@@ -141,7 +145,15 @@ export class VariablesPanel extends Widget {
 
     this._body = element('div', 'jp-r-VariablesPanel-body');
     this._body.addEventListener('keydown', event => this._onKeydown(event));
-    this.node.append(header, this._tools, this._body);
+    this._details = new DetailsPane(
+      () => this._setPreviewing(false),
+      cellId =>
+        _current
+          .cells()
+          .find(({ id }) => id === cellId)
+          ?.show()
+    );
+    this.node.append(header, this._tools, this._body, this._details.node);
 
     this._shown = _current.id;
     _model.changed.connect(this._onModelChanged, this);
@@ -157,7 +169,7 @@ export class VariablesPanel extends Widget {
   protected onAfterShow(msg: Message): void {
     super.onAfterShow(msg);
     this.render();
-    this._model.refresh(this._current.id);
+    this._ask();
   }
 
   protected onAfterHide(msg: Message): void {
@@ -185,7 +197,7 @@ export class VariablesPanel extends Widget {
   /** Asks the current kernel for its variables if they are stale. */
   private _ask(): void {
     if (this.isVisible) {
-      this._model.refresh(this._current.id);
+      this._model.refresh(this._current.id, this._cells);
     }
   }
 
@@ -198,9 +210,16 @@ export class VariablesPanel extends Widget {
   /** Renders the current kernel's variables again. */
   render(): void {
     const variables = this._model.get(this._current.id);
-    for (const node of [this._scope, this._refresh, this._tools]) {
+    for (const node of [
+      this._scope,
+      this._preview,
+      this._refresh,
+      this._tools
+    ]) {
       node.hidden = variables === null;
     }
+    this._preview.setAttribute('aria-pressed', String(this._previewing));
+    this._renderDetails(variables);
     if (variables === null) {
       this._body.replaceChildren(
         this._message(
@@ -260,6 +279,24 @@ export class VariablesPanel extends Widget {
     }
   }
 
+  private _renderDetails(variables: IKernelVariables | null): void {
+    const path = this._previewing ? variables?.selected : null;
+    const variable = path && this._variable(path);
+    if (!variables || !path || !variable) {
+      this._details.render(null);
+      return;
+    }
+    const cells = this._current.cells();
+    const { defines, uses } = variables.cells(path);
+    this._details.render({
+      id: pathId(path),
+      variable,
+      preview: variables.preview,
+      defines: cells.filter(({ id }) => defines.includes(id)),
+      uses: cells.filter(({ id }) => uses.includes(id))
+    });
+  }
+
   private _renderScopes(variables: IKernelVariables): void {
     this._scope.hidden = variables.scopes.length < 2;
     this._scope.replaceChildren(
@@ -316,7 +353,7 @@ export class VariablesPanel extends Widget {
       for (const { name, members } of groups) {
         const row = element('tr', 'jp-r-VariablesTable-group');
         const cell = element('th', '', name);
-        cell.colSpan = COLUMNS.length;
+        cell.colSpan = ALWAYS;
         cell.scope = 'rowgroup';
         row.appendChild(cell);
         body.appendChild(row);
@@ -336,10 +373,15 @@ export class VariablesPanel extends Widget {
     parent: Path,
     shown: IVariable[]
   ): void {
+    const selected = variables.selected && pathId(variables.selected);
     for (const variable of shown) {
       const path = [...parent, variable.key];
       const expanded = variable.hasChildren && variables.isExpanded(path);
       const row = this._row(variable, path, expanded);
+      if (this._previewing && row.dataset.id === selected) {
+        row.classList.add('jp-mod-selected');
+        row.setAttribute('aria-selected', 'true');
+      }
       const since = variables.changedSince(path);
       if (since !== null) {
         // Rows are made again: the highlight goes on from where it was.
@@ -378,6 +420,8 @@ export class VariablesPanel extends Widget {
     row.tabIndex = -1;
     row.setAttribute('aria-level', String(level));
     row.addEventListener('focus', () => this._activate(row));
+    // Not on focus: rows are made again then, before the click that follows.
+    row.addEventListener('click', () => this._select(path));
 
     const name = element('td', 'jp-r-VariablesTable-name');
     name.style.setProperty('--jp-r-variable-level', String(level - 1));
@@ -425,7 +469,7 @@ export class VariablesPanel extends Widget {
   ): HTMLTableRowElement {
     const row = element('tr', 'jp-r-VariablesTable-more');
     const cell = row.insertCell();
-    cell.colSpan = COLUMNS.length;
+    cell.colSpan = ALWAYS;
     cell.style.setProperty('--jp-r-variable-level', String(path.length - 1));
     const text = `${missing.toLocaleString('en-US')} more`;
     if (count < MAX_COUNT) {
@@ -457,14 +501,37 @@ export class VariablesPanel extends Widget {
   /** The variable whose row has a node of the page, if it is in this panel. */
   variableAt(node: HTMLElement): IVariable | null {
     const row = node.closest<HTMLElement>('.jp-r-Variable');
-    const variables = this._model.get(this._current.id);
-    if (!row?.dataset.id || !variables || !this.node.contains(row)) {
-      return null;
-    }
-    const path = JSON.parse(row.dataset.id) as string[];
+    return row?.dataset.id && this.node.contains(row)
+      ? this._variable(JSON.parse(row.dataset.id))
+      : null;
+  }
+
+  private _variable(path: Path): IVariable | null {
+    const node = this._model.get(this._current.id)?.node(path.slice(0, -1));
     const key = path[path.length - 1];
-    const siblings = variables.node(path.slice(0, -1))?.variables ?? [];
-    return siblings.find(variable => variable.key === key) ?? null;
+    return node?.variables.find(variable => variable.key === key) ?? null;
+  }
+
+  private _select(path: Path): void {
+    this._active = pathId(path);
+    if (this._previewing) {
+      this._withKernel(id => this._model.select(id, path));
+    }
+  }
+
+  /** Without a preview, nothing is selected, and the kernel isn't asked. */
+  private _setPreviewing(previewing: boolean): void {
+    this._previewing = previewing;
+    const active = this._rows().find(({ dataset }) => {
+      return dataset.id === this._active;
+    });
+    this._withKernel(id =>
+      this._model.select(
+        id,
+        previewing && active ? JSON.parse(active.dataset.id!) : null
+      )
+    );
+    this.render();
   }
 
   private _sortBy(by: ISort['by']): void {
@@ -540,7 +607,11 @@ export class VariablesPanel extends Widget {
           next = rows.find(other => other.dataset.id === parent);
         }
         break;
+      case ' ':
+        this._select(path);
+        break;
       case 'Enter':
+        this._select(path);
         if (expanded !== null) {
           this._toggle(path, expanded === 'false');
         }
@@ -550,7 +621,10 @@ export class VariablesPanel extends Widget {
     }
     event.preventDefault();
     event.stopPropagation();
-    next?.focus();
+    if (next) {
+      next.focus();
+      this._select(JSON.parse(next.dataset.id!));
+    }
   }
 
   private readonly _scope: HTMLSelectElement;
@@ -562,6 +636,12 @@ export class VariablesPanel extends Widget {
   private readonly _hidden: HTMLInputElement;
   private readonly _grouped: HTMLInputElement;
   private readonly _body: HTMLElement;
+  private readonly _preview: HTMLButtonElement;
+  private readonly _details: DetailsPane;
+  private _previewing = true;
+  /** The code cells of the current notebook, for the model to ask about. */
+  private readonly _cells = () =>
+    this._current.cells().map(({ id, text }) => ({ id, text }));
   private _sort: ISort | null = null;
   /** The id of the row that Tab reaches. */
   private _active: string | undefined;

@@ -48,6 +48,48 @@ export interface INodeResult {
   content: { total: number; start: number; variables: IVariable[] } | null;
 }
 
+/** The first elements of a column of a table. */
+export interface IPreviewColumn {
+  name: string;
+  type: string;
+  kind: string;
+  values: string[];
+  /** The positions of the missing values. */
+  missing: number[];
+}
+
+/** More of a variable than its summary. */
+export type Preview =
+  | {
+      kind: 'table';
+      rows: number;
+      columns: number;
+      content: IPreviewColumn[];
+      rowNames: string[] | null;
+    }
+  | { kind: 'text'; text: string; truncated: boolean }
+  /** There is nothing to show. */
+  | { kind: 'none'; message: string };
+
+/** The preview of what is at a path. */
+export interface IPreviewResult {
+  path: Path;
+  preview: Preview;
+}
+
+/** The code of a cell. */
+export interface ICode {
+  id: string;
+  text: string;
+}
+
+/** The keys of the variables that a cell defines and uses. */
+export interface ICodeLinks {
+  id: string;
+  defines: string[];
+  uses: string[];
+}
+
 /** What the kernel opens the comm with. */
 export interface IOpen {
   session: string;
@@ -68,8 +110,16 @@ export type CommMessage =
       /** Null when it is an error. */
       nodes: INodeResult[] | null;
       message: string;
+      preview: IPreviewResult | null;
+      /** Null when the kernel reads no code. */
+      code: ICodeLinks[] | null;
     }
-  | { method: 'update'; watch: string; nodes: INodeResult[] };
+  | {
+      method: 'update';
+      watch: string;
+      nodes: INodeResult[];
+      preview: IPreviewResult | null;
+    };
 
 /** Identifies a path, in maps. */
 export function pathId(path: Path): string {
@@ -152,6 +202,65 @@ function parseNode(value: unknown): INodeResult | null {
   };
 }
 
+function parseColumn(value: unknown): IPreviewColumn | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return {
+    name: string(value.name) ?? '',
+    type: string(value.type) ?? '',
+    kind: string(value.kind) ?? 'other',
+    values: each(value.values, string),
+    missing: each(value.missing, count)
+  };
+}
+
+function parsePreview(value: unknown): IPreviewResult | null {
+  if (!isRecord(value) || !Array.isArray(value.path)) {
+    return null;
+  }
+  const path = each(value.path, string);
+  if (value.status === 'ok' && value.kind === 'table') {
+    const content = each(value.content, parseColumn);
+    return {
+      path,
+      preview: {
+        kind: 'table',
+        rows: count(value.rows) ?? content[0]?.values.length ?? 0,
+        columns: count(value.columns) ?? content.length,
+        content,
+        rowNames: Array.isArray(value.row_names)
+          ? each(value.row_names, string)
+          : null
+      }
+    };
+  }
+  const text = string(value.text);
+  if (value.status === 'ok' && value.kind === 'text' && text !== null) {
+    const truncated = value.truncated === true;
+    return { path, preview: { kind: 'text', text, truncated } };
+  }
+  return {
+    path,
+    preview: {
+      kind: 'none',
+      message: string(value.message) ?? 'Nothing to preview.'
+    }
+  };
+}
+
+function parseLinks(value: unknown): ICodeLinks | null {
+  const id = isRecord(value) ? string(value.id) : null;
+  if (!isRecord(value) || id === null) {
+    return null;
+  }
+  return {
+    id,
+    defines: each(value.defines, string),
+    uses: each(value.uses, string)
+  };
+}
+
 /** Reads the data the kernel opens the comm with. */
 export function parseOpen(data: unknown): ParseResult {
   if (!isRecord(data)) {
@@ -183,7 +292,12 @@ export function parseMessage(data: unknown): CommMessage | null {
   }
   const watch = string(data.watch);
   if (data.method === 'update' && watch !== null) {
-    return { method: 'update', watch, nodes: each(data.nodes, parseNode) };
+    return {
+      method: 'update',
+      watch,
+      nodes: each(data.nodes, parseNode),
+      preview: parsePreview(data.preview)
+    };
   }
   const request = string(data.request);
   if (data.method === 'list-result' && request !== null) {
@@ -191,7 +305,9 @@ export function parseMessage(data: unknown): CommMessage | null {
       method: 'list-result',
       request,
       nodes: data.status === 'ok' ? each(data.nodes, parseNode) : null,
-      message: string(data.message) ?? ''
+      message: string(data.message) ?? '',
+      preview: parsePreview(data.preview),
+      code: Array.isArray(data.code) ? each(data.code, parseLinks) : null
     };
   }
   return null;
@@ -199,15 +315,26 @@ export function parseMessage(data: unknown): CommMessage | null {
 
 /**
  * The request that lists nodes, and asks for their updates while code runs,
- * for the frontend that `watch` identifies.
+ * for the frontend that `watch` identifies. It can also ask for the preview of
+ * what is at a path, and for the variables that cells define and use.
  */
 export function listRequest(
   request: string,
   watch: string,
   hidden: boolean,
-  nodes: INodeRequest[]
+  nodes: INodeRequest[],
+  preview: Path | null = null,
+  code: ICode[] = []
 ): Record<string, unknown> {
-  return { method: 'list', request, watch, hidden, nodes };
+  return {
+    method: 'list',
+    request,
+    watch,
+    hidden,
+    nodes,
+    ...(preview && { preview: { path: preview } }),
+    ...(code.length > 0 && { code })
+  };
 }
 
 /** Says that a frontend needs no more updates. */

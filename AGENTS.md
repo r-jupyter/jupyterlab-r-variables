@@ -16,9 +16,11 @@ template (`.copier-answers.yml`), through jupyterlab-r-display.
 - `src/model.ts`: the variables of each kernel, from its newest comm, what the
   user expanded, and when to ask again.
 - `src/panel.ts`: the panel. It asks the model to refresh while it is visible.
+- `src/details.ts`: the pane under the variables, with the preview of the selected
+  one and links to the cells that define and use it.
 - `src/kinds.ts`: the icon and the group of each kind of the protocol.
-- `src/jupyterlab.ts`: the kernel of the current widget, whose variables show,
-  and how to tell that code ran.
+- `src/jupyterlab.ts`: the kernel of the current widget, whose variables show, the
+  cells of the current notebook, and how to tell that code ran.
 - `src/capabilities.ts`: tells kernels that the frontend speaks the protocol, on a
   comm of its own, by the frontend capabilities protocol. Kernels open their comm
   only then, so its target is registered first. The same file in all of
@@ -44,6 +46,8 @@ kernel: generate it again when its descriptions change.
   kernel busy and idle.
 - The kernel's updates while code runs come on top: they never replace asking
   once it has run.
+- Rows are made again at each change: select on `click`, not on `focus`, which
+  would replace them before the click that follows.
 - One request waits at a time. What happens meanwhile makes the variables stale.
 - Keys and paths are the kernel's: never build or interpret one.
 - The panel only looks. Nothing in it changes the session.

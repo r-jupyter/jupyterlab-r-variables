@@ -1,5 +1,7 @@
 import type { JupyterFrontEnd } from '@jupyterlab/application';
 import type { ISessionContext } from '@jupyterlab/apputils';
+import type { ICodeCellModel } from '@jupyterlab/cells';
+import type { Notebook } from '@jupyterlab/notebook';
 import type { KernelMessage } from '@jupyterlab/services';
 import { Signal } from '@lumino/signaling';
 import type { ISignal } from '@lumino/signaling';
@@ -10,6 +12,45 @@ function sessionContextOf(widget: Widget | null): ISessionContext | null {
   const context = (widget as { sessionContext?: ISessionContext } | null)
     ?.sessionContext;
   return context?.kernelChanged !== undefined ? context : null;
+}
+
+/** A code cell of a notebook. */
+export interface ICell {
+  id: string;
+  text: string;
+  /** Null when it hasn't run. */
+  executionCount: number | null;
+  /** Makes it the active cell, and shows it. */
+  show(): void;
+}
+
+/** The code cells of a widget, if it is a notebook. */
+export function cellsOf(widget: Widget | null): ICell[] {
+  const notebook = (widget as { content?: Notebook } | null)?.content;
+  if (!Array.isArray(notebook?.widgets) || !notebook.model?.cells) {
+    return [];
+  }
+  const out: ICell[] = [];
+  notebook.widgets.forEach(cell => {
+    if (cell.model.type !== 'code') {
+      return;
+    }
+    const { id, sharedModel, executionCount } = cell.model as ICodeCellModel;
+    out.push({
+      id,
+      text: sharedModel.getSource(),
+      executionCount,
+      show: () => {
+        const index = notebook.widgets.indexOf(cell);
+        if (index >= 0) {
+          notebook.deselectAll();
+          notebook.activeCellIndex = index;
+          void notebook.scrollToCell(cell, 'smart');
+        }
+      }
+    });
+  });
+  return out;
 }
 
 /**
@@ -27,6 +68,11 @@ export class CurrentKernel {
   /** The id of the current widget's kernel, or null. */
   get id(): string | null {
     return this._id;
+  }
+
+  /** The code cells of the current widget, if it is a notebook. */
+  cells(): ICell[] {
+    return cellsOf(this._shell.currentWidget);
   }
 
   /** Emitted when the current widget's kernel changes. */
