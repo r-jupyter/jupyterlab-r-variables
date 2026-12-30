@@ -358,6 +358,7 @@ test('variables have an icon and a group, and changes are highlighted', async ({
   await page.keyboard.press('Control+Enter');
   await expect(changed.filter({ hasText: 'answer' })).toHaveCount(1);
   await expect(changed.filter({ hasText: 'model' })).toHaveCount(0);
+  await expect(changed).toHaveCount(0);
 });
 
 test('a menu copies the name of a variable', async ({ page, tmpPath }) => {

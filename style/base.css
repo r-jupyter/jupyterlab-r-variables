@@ -172,7 +172,7 @@
 }
 
 /* New or changed: a highlight that fades. The delay is the time since. */
-.jp-r-Variable.jp-mod-changed td {
+.jp-r-Variable.jp-mod-changed {
   animation: jp-r-variable-changed 2s ease-out;
   animation-delay: var(--jp-r-variable-changed);
 }

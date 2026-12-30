@@ -294,6 +294,8 @@ describe('what the rows look like', () => {
     expect(
       row(node, 'b').style.getPropertyValue('--jp-r-variable-changed')
     ).toBe('-500ms');
+    row(node, 'b').dispatchEvent(new Event('animationend'));
+    expect(changed(node)).toEqual(['c']);
     now.mockReturnValue(4000);
     again(model, comm, next);
     expect(changed(node)).toEqual([]);

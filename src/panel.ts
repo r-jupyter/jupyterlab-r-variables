@@ -156,6 +156,7 @@ export class VariablesPanel extends Widget {
 
   protected onAfterShow(msg: Message): void {
     super.onAfterShow(msg);
+    this.render();
     this._model.refresh(this._current.id);
   }
 
@@ -344,6 +345,10 @@ export class VariablesPanel extends Widget {
         // Rows are made again: the highlight goes on from where it was.
         row.classList.add('jp-mod-changed');
         row.style.setProperty('--jp-r-variable-changed', `-${since}ms`);
+        // Or it would start again when the row hides, then shows.
+        row.addEventListener('animationend', () =>
+          row.classList.remove('jp-mod-changed')
+        );
       }
       body.appendChild(row);
       const children = expanded ? variables.node(path) : undefined;
