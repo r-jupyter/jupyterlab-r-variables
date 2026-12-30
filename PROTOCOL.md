@@ -63,8 +63,9 @@ does.
   - `id` identifies the scope in paths.
   - `name` is for people.
   - `kind` is `"global"` for the variables of the session, which cells define,
-    or `"frame"` for those of a function call. A frontend shows scopes of other
-    kinds as it shows these.
+    `"frame"` for those of a function call, `"package"` for what an attached
+    package or a module gives, or `"attached"` for anything else that code finds.
+    A frontend shows scopes of other kinds as it shows these.
 
 The kernel can replace the scopes at any time:
 

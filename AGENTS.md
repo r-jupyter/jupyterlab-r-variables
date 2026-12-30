@@ -16,6 +16,7 @@ template (`.copier-answers.yml`), through jupyterlab-r-display.
 - `src/model.ts`: the variables of each kernel, from its newest comm, what the
   user expanded, and when to ask again.
 - `src/panel.ts`: the panel. It asks the model to refresh while it is visible.
+- `src/kinds.ts`: the icon and the group of each kind of the protocol.
 - `src/jupyterlab.ts`: the kernel of the current widget, whose variables show,
   and how to tell that code ran.
 - `src/capabilities.ts`: tells kernels that the frontend speaks the protocol, on a

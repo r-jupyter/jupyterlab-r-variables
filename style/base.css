@@ -151,6 +151,42 @@
   width: 14px;
 }
 
+.jp-r-Variable-icon {
+  display: inline-block;
+  height: 14px;
+  margin-right: 4px;
+  vertical-align: -2px;
+  width: 14px;
+}
+
+.jp-r-Variable-icon svg {
+  display: block;
+  height: 14px;
+  width: 14px;
+}
+
+.jp-r-VariablesTable .jp-r-VariablesTable-group th {
+  box-shadow: none;
+  padding-top: 8px;
+  position: static;
+}
+
+/* New or changed: a highlight that fades. The delay is the time since. */
+.jp-r-Variable.jp-mod-changed {
+  animation: jp-r-variable-changed 2s ease-out;
+  animation-delay: var(--jp-r-variable-changed);
+}
+
+@keyframes jp-r-variable-changed {
+  from {
+    background: var(--jp-brand-color3);
+  }
+
+  to {
+    background: transparent;
+  }
+}
+
 .jp-r-Variable td.jp-r-VariablesTable-type,
 .jp-r-Variable td.jp-r-VariablesTable-size {
   color: var(--jp-ui-font-color2);

@@ -335,3 +335,57 @@ test('the variables come back when the page reloads, not after a restart', async
   await run(page, 'setup');
   await expect(panel(page)).toContainText('No variables.');
 });
+
+test('variables have an icon and a group, and changes are highlighted', async ({
+  page,
+  tmpPath
+}) => {
+  test.setTimeout(120000);
+  await openNotebook(page, tmpPath);
+  await showPanel(page);
+  await run(page, 'setup');
+  await run(page, 'assign');
+  await expect(row(page, 'answer')).toContainText('42');
+  await expect(row(page, 'answer').locator('svg')).toBeVisible();
+  await expect(panel(page).locator('.jp-r-VariablesTable-group')).toHaveText([
+    'Data',
+    'Values'
+  ]);
+
+  const changed = panel(page).locator('.jp-r-Variable.jp-mod-changed');
+  await page.waitForTimeout(2500);
+  await page.notebook.selectCells(STEPS.indexOf('fail'));
+  await page.keyboard.press('Control+Enter');
+  await expect(changed.filter({ hasText: 'answer' })).toHaveCount(1);
+  await expect(changed.filter({ hasText: 'model' })).toHaveCount(0);
+  await expect(changed).toHaveCount(0);
+});
+
+test('a menu copies the name of a variable', async ({ page, tmpPath }) => {
+  test.setTimeout(120000);
+  await openNotebook(page, tmpPath);
+  await showPanel(page);
+  await run(page, 'setup');
+  await run(page, 'assign');
+  await row(page, 'answer').click({ button: 'right' });
+  const menu = page.locator('.lm-Menu');
+  await expect(menu.getByText('Copy Value')).toBeVisible();
+  await menu.getByText('Copy Name').click();
+  await expect(menu).toHaveCount(0);
+});
+
+test('attached packages are browsed too', async ({ page, tmpPath }) => {
+  test.skip(KERNEL !== 'xr', 'the Python kernel here has one scope');
+  test.setTimeout(120000);
+  await openNotebook(page, tmpPath);
+  await showPanel(page);
+  await run(page, 'setup');
+  await panel(page)
+    .locator('.jp-r-VariablesPanel-scope')
+    .selectOption('package:base');
+  await panel(page).getByRole('searchbox').fill('abbreviate');
+  await expect(
+    panel(page).locator('.jp-r-Variable', { hasText: 'abbreviate' })
+  ).toBeVisible();
+  await expect(panel(page)).not.toContainText('lazyLoadDBfetch');
+});

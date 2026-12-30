@@ -18,6 +18,9 @@ export const PAGE = 200;
 /** The most variables shown of a node. */
 export const MAX_COUNT = 1000;
 
+/** How long a variable that changed is shown as such, in milliseconds. */
+export const CHANGED_FOR = 2000;
+
 /** What the model needs of a comm: sending to the kernel. */
 export interface ISender {
   send(data: Record<string, unknown>): void;
@@ -42,6 +45,21 @@ export interface IKernelVariables {
   /** What is at a path, or undefined when the kernel hasn't said. */
   node(path: Path): INode | undefined;
   isExpanded(path: Path): boolean;
+  /**
+   * How many milliseconds ago the variable at a path was new or changed, or
+   * null when it wasn't lately.
+   */
+  changedSince(path: Path): number | null;
+}
+
+/** Whether the kernel describes a variable in the same way. */
+function same(a: IVariable, b: IVariable): boolean {
+  return (
+    a.kind === b.kind &&
+    a.type === b.type &&
+    a.value === b.value &&
+    a.size === b.size
+  );
 }
 
 /** The state of a kernel, from its newest comm. */
@@ -67,9 +85,20 @@ class Entry implements IKernelVariables {
     return this.expanded.has(pathId(path));
   }
 
+  changedSince(path: Path): number | null {
+    const at = this.changes.get(pathId(path));
+    const since = at === undefined ? CHANGED_FOR : Date.now() - at;
+    return since < CHANGED_FOR ? since : null;
+  }
+
   /** Forgets a node, and what is in it. */
   forget(path: Path): void {
-    for (const paths of [this.nodes, this.expanded, this.counts]) {
+    for (const paths of [
+      this.nodes,
+      this.expanded,
+      this.counts,
+      this.changes
+    ]) {
       for (const id of [...paths.keys()]) {
         if (isWithin(JSON.parse(id), path)) {
           paths.delete(id);
@@ -118,17 +147,45 @@ class Entry implements IKernelVariables {
   readonly expanded = new Set<string>();
   /** How many variables to ask of the nodes with more than a page. */
   readonly counts = new Map<string, number>();
+  /** When variables were last new or changed. */
+  readonly changes = new Map<string, number>();
+  /** Whether what is new in the next answer was only hidden before. */
+  unhidden = false;
 
   /** What the kernel says of nodes, which may be gone. */
   receive(nodes: INodeResult[]): void {
     for (const { path, content } of nodes) {
       if (content) {
+        this._compare(path, content.variables);
         this.nodes.set(pathId(path), {
           total: content.total,
           variables: content.variables
         });
       } else {
         this.forget(path);
+      }
+    }
+  }
+
+  /** Notes what is new or changed in a node, if it was known. */
+  private _compare(path: Path, variables: IVariable[]): void {
+    const now = Date.now();
+    for (const [id, at] of this.changes) {
+      if (now - at >= CHANGED_FOR) {
+        this.changes.delete(id);
+      }
+    }
+    const before = this.node(path);
+    if (!before) {
+      return;
+    }
+    const known = new Map(before.variables.map(x => [x.key, x]));
+    // Those that weren't listed may not be new.
+    const complete = before.variables.length >= before.total && !this.unhidden;
+    for (const variable of variables) {
+      const previous = known.get(variable.key);
+      if (previous ? !same(previous, variable) : complete) {
+        this.changes.set(pathId([...path, variable.key]), now);
       }
     }
   }
@@ -269,6 +326,9 @@ export class VariablesModel {
     entry.request = null;
     entry.error = nodes === null ? message || 'The kernel failed' : '';
     entry.receive(nodes ?? []);
+    if (nodes !== null) {
+      entry.unhidden = false;
+    }
     this._changed.emit(kernelId);
   }
 
@@ -314,6 +374,7 @@ export class VariablesModel {
   setHidden(kernelId: string, hidden: boolean): void {
     this._update(kernelId, entry => {
       entry.hidden = hidden;
+      entry.unhidden = true;
     });
   }
 
@@ -337,6 +398,22 @@ export class VariablesModel {
       const count = (entry.counts.get(id) ?? PAGE) + PAGE;
       entry.counts.set(id, Math.min(count, MAX_COUNT));
     });
+  }
+
+  /** Asks for as many variables of a node as can show, if some are missing. */
+  most(kernelId: string, path: Path): void {
+    const entry = this._entry(kernelId);
+    const node = entry?.node(path);
+    const id = pathId(path);
+    if (
+      node &&
+      node.variables.length < node.total &&
+      entry?.counts.get(id) !== MAX_COUNT
+    ) {
+      this._update(kernelId, entry => {
+        entry.counts.set(id, MAX_COUNT);
+      });
+    }
   }
 
   /** Changes what to ask, which makes the variables stale. */

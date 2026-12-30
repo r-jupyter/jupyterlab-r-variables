@@ -2,6 +2,7 @@ import type {
   JupyterFrontEnd,
   JupyterFrontEndPlugin
 } from '@jupyterlab/application';
+import { Clipboard } from '@jupyterlab/apputils';
 import type { ISessionContext } from '@jupyterlab/apputils';
 import { IConsoleTracker } from '@jupyterlab/console';
 import { INotebookTracker } from '@jupyterlab/notebook';
@@ -21,6 +22,11 @@ import {
 
 /** The id of the panel, in the right area. */
 const PANEL_ID = 'r-jupyter-variables';
+
+namespace CommandIDs {
+  export const copyName = 'r-jupyter-variables:copy-name';
+  export const copyValue = 'r-jupyter-variables:copy-value';
+}
 
 /** Names and their values. */
 const variablesIcon = new LabIcon({
@@ -138,6 +144,37 @@ const plugin: JupyterFrontEndPlugin<void> = {
     panel.title.icon = variablesIcon;
     panel.title.caption = 'Variables';
     app.shell.add(panel, 'right', { rank: 890 });
+
+    // What a menu opened on a row can copy.
+    const clicked = () => {
+      const node = app.contextMenuHitTest(() => true);
+      return node ? panel.variableAt(node) : null;
+    };
+    app.commands.addCommand(CommandIDs.copyName, {
+      label: 'Copy Name',
+      caption: 'Copy the name of the variable',
+      execute: () => {
+        const variable = clicked();
+        if (variable) {
+          Clipboard.copyToSystem(variable.name);
+        }
+      }
+    });
+    app.commands.addCommand(CommandIDs.copyValue, {
+      label: () =>
+        clicked()?.truncated ? 'Copy Start of Value' : 'Copy Value',
+      caption: 'Copy the value of the variable, as it shows',
+      isEnabled: () => !!clicked()?.value,
+      execute: () => {
+        const variable = clicked();
+        if (variable) {
+          Clipboard.copyToSystem(variable.value);
+        }
+      }
+    });
+    Object.values(CommandIDs).forEach((command, rank) => {
+      app.contextMenu.addItem({ command, rank, selector: '.jp-r-Variable' });
+    });
 
     // Kernels can tell that this frontend speaks the protocol, and open
     // their comm.
