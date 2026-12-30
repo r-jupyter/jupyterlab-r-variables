@@ -452,3 +452,22 @@ test('a data frame shows its first rows', async ({ page, tmpPath }) => {
   await expect(table.locator('tbody tr')).toHaveCount(32);
   await expect(table).toContainText('Mazda RX4');
 });
+
+test('the menu of a cell shows what it defines', async ({ page, tmpPath }) => {
+  test.setTimeout(120000);
+  await openNotebook(page, tmpPath);
+  await showPanel(page);
+  await run(page, 'setup');
+  await run(page, 'assign');
+  await run(page, 'change');
+  const cell = cells(page).nth(STEPS.indexOf('fail'));
+  await run(page, 'fail');
+  await cell.locator('.jp-InputPrompt').click({ button: 'right' });
+  await page.locator('.lm-Menu').getByText('Show Variables Defined').click();
+  await expect(panel(page).getByRole('searchbox')).toHaveValue('[4]');
+  await expect(row(page, 'answer')).toContainText('43');
+  await expect(row(page, 'words')).toHaveCount(0);
+
+  await panel(page).getByRole('searchbox').fill('[2]');
+  await expect(row(page, 'words')).toBeVisible();
+});

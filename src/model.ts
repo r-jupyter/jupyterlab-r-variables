@@ -131,7 +131,7 @@ class Entry implements IKernelVariables {
 
   /** Of these cells, those whose links aren't known: they are now asked. */
   unread(cells: ICode[]): ICode[] {
-    if (!this.selected || !this.readsCode) {
+    if (!(this.selected || this.linking) || !this.readsCode) {
       return [];
     }
     const ids = new Set(cells.map(({ id }) => id));
@@ -228,6 +228,8 @@ class Entry implements IKernelVariables {
   askedPreview: string | null = null;
   /** The cells whose code was last asked. */
   asked: ICode[] = [];
+  /** Whether the links are shown without a variable selected. */
+  linking = false;
   /** Whether the kernel reads code, as far as is known. */
   readsCode = true;
   /** What the kernel said of the code of cells, by id. */
@@ -369,7 +371,7 @@ export class VariablesModel {
   /**
    * Asks the kernel for what is shown, if it may have changed, and for its
    * updates. When a variable is selected, also for its preview, and for what the
-   * cells that changed define and use.
+   * cells that changed define and use, as with setLinking().
    */
   refresh(kernelId: string | null, cells: () => ICode[] = () => []): void {
     const entry = this._entry(kernelId);
@@ -383,7 +385,7 @@ export class VariablesModel {
     entry.stale = false;
     entry.watching = true;
     entry.request = request;
-    entry.asked = entry.selected ? entry.unread(cells()) : [];
+    entry.asked = entry.unread(cells());
     entry.askedPreview = entry.selected && pathId(entry.selected);
     try {
       entry.sender.send(
@@ -489,6 +491,17 @@ export class VariablesModel {
       entry.hidden = hidden;
       entry.unhidden = true;
     });
+  }
+
+  /** Whether to ask what cells define and use, even if nothing is selected. */
+  setLinking(kernelId: string, linking: boolean): void {
+    const entry = this._entry(kernelId);
+    if (entry && entry.linking !== linking) {
+      entry.linking = linking;
+      if (linking) {
+        this.touch(kernelId);
+      }
+    }
   }
 
   /** Selects the variable to preview, or none. */
