@@ -3,6 +3,7 @@ import type { Message } from '@lumino/messaging';
 import { Signal } from '@lumino/signaling';
 import { Widget } from '@lumino/widgets';
 
+import { GROUPS, kindGroup, kindIcon } from './kinds';
 import type { CurrentKernel } from './jupyterlab';
 import { MAX_COUNT } from './model';
 import type { IKernelVariables, INode, VariablesModel } from './model';
@@ -116,7 +117,10 @@ export class VariablesPanel extends Widget {
     this._filter.placeholder = 'Filter';
     this._filter.title = 'Filter by name or type';
     this._filter.setAttribute('aria-label', this._filter.title);
-    this._filter.addEventListener('input', () => this.render());
+    this._filter.addEventListener('input', () => {
+      this.render();
+      this._searchAll();
+    });
     const label = element('label', 'jp-r-VariablesPanel-hiddenLabel');
     label.title =
       'Also show hidden variables, such as those starting with a dot';
@@ -126,7 +130,14 @@ export class VariablesPanel extends Widget {
       this._withKernel(id => _model.setHidden(id, this._hidden.checked))
     );
     label.append(this._hidden, 'Hidden');
-    this._tools.append(this._filter, label);
+    const groupLabel = element('label', 'jp-r-VariablesPanel-hiddenLabel');
+    groupLabel.title = 'Show data, values and functions apart';
+    this._grouped = element('input', 'jp-r-VariablesPanel-grouped');
+    this._grouped.type = 'checkbox';
+    this._grouped.checked = true;
+    this._grouped.addEventListener('change', () => this.render());
+    groupLabel.append(this._grouped, 'Group');
+    this._tools.append(this._filter, groupLabel, label);
 
     this._body = element('div', 'jp-r-VariablesPanel-body');
     this._body.addEventListener('keydown', event => this._onKeydown(event));
@@ -165,6 +176,7 @@ export class VariablesPanel extends Widget {
   private _onModelChanged(_: VariablesModel, kernelId: string): void {
     if (kernelId === this._current.id) {
       this.render();
+      this._searchAll();
       this._ask();
     }
   }
@@ -214,9 +226,14 @@ export class VariablesPanel extends Widget {
       if (shown.length > 0) {
         content.push(this._table(variables, root, shown));
       } else {
+        const missing = root.total - root.variables.length;
         content.push(
           this._message(
-            root.total === 0 ? 'No variables.' : 'No variable matches.'
+            root.total === 0
+              ? 'No variables.'
+              : missing > 0
+                ? `No variable matches among the first ${root.variables.length}.`
+                : 'No variable matches.'
           )
         );
       }
@@ -290,27 +307,54 @@ export class VariablesPanel extends Widget {
 
     const body = table.createTBody();
     const path = [variables.scope];
-    this._addRows(body, variables, path, root, shown);
+    const groups = GROUPS.map(name => ({
+      name,
+      members: shown.filter(({ kind }) => kindGroup(kind) === name)
+    })).filter(({ members }) => members.length > 0);
+    if (this._grouped.checked && groups.length > 1) {
+      for (const { name, members } of groups) {
+        const row = element('tr', 'jp-r-VariablesTable-group');
+        const cell = element('th', '', name);
+        cell.colSpan = COLUMNS.length;
+        cell.scope = 'rowgroup';
+        row.appendChild(cell);
+        body.appendChild(row);
+        this._addVariables(body, variables, path, members);
+      }
+    } else {
+      this._addVariables(body, variables, path, shown);
+    }
+    this._addMore(body, path, root);
     return table;
   }
 
-  /** The rows of a node's variables, and of what is expanded in them. */
-  private _addRows(
+  /** The rows of variables of a node, and of what is expanded in them. */
+  private _addVariables(
     body: HTMLElement,
     variables: IKernelVariables,
     parent: Path,
-    node: INode,
     shown: IVariable[]
   ): void {
     for (const variable of shown) {
       const path = [...parent, variable.key];
       const expanded = variable.hasChildren && variables.isExpanded(path);
-      body.appendChild(this._row(variable, path, expanded));
+      const row = this._row(variable, path, expanded);
+      const since = variables.changedSince(path);
+      if (since !== null) {
+        // Rows are made again: the highlight goes on from where it was.
+        row.classList.add('jp-mod-changed');
+        row.style.setProperty('--jp-r-variable-changed', `-${since}ms`);
+      }
+      body.appendChild(row);
       const children = expanded ? variables.node(path) : undefined;
       if (children) {
-        this._addRows(body, variables, path, children, children.variables);
+        this._addVariables(body, variables, path, children.variables);
+        this._addMore(body, path, children);
       }
     }
+  }
+
+  private _addMore(body: HTMLElement, parent: Path, node: INode): void {
     const missing = node.total - node.variables.length;
     if (missing > 0) {
       body.appendChild(this._more(parent, node.variables.length, missing));
@@ -339,7 +383,14 @@ export class VariablesPanel extends Widget {
       twisty.textContent = expanded ? '▾' : '▸';
       name.addEventListener('click', () => this._toggle(path, !expanded));
     }
-    name.append(twisty, element('span', 'jp-r-Variable-label', variable.name));
+    const icon = element('span', 'jp-r-Variable-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    kindIcon(variable.kind).element({ container: icon });
+    name.append(
+      twisty,
+      icon,
+      element('span', 'jp-r-Variable-label', variable.name)
+    );
     name.title = `${variable.name}: ${variable.type}`;
 
     const text = variable.truncated ? `${variable.value}…` : variable.value;
@@ -387,6 +438,28 @@ export class VariablesPanel extends Widget {
       cell.textContent = `${text}, not shown`;
     }
     return row;
+  }
+
+  /** The filter looks at what the kernel listed: that should be all it can. */
+  private _searchAll(): void {
+    const id = this._current.id;
+    const variables = this._model.get(id);
+    if (id !== null && variables && this._filter.value.trim() !== '') {
+      this._model.most(id, [variables.scope]);
+    }
+  }
+
+  /** The variable whose row has a node of the page, if it is in this panel. */
+  variableAt(node: HTMLElement): IVariable | null {
+    const row = node.closest<HTMLElement>('.jp-r-Variable');
+    const variables = this._model.get(this._current.id);
+    if (!row?.dataset.id || !variables || !this.node.contains(row)) {
+      return null;
+    }
+    const path = JSON.parse(row.dataset.id) as string[];
+    const key = path[path.length - 1];
+    const siblings = variables.node(path.slice(0, -1))?.variables ?? [];
+    return siblings.find(variable => variable.key === key) ?? null;
   }
 
   private _sortBy(by: ISort['by']): void {
@@ -482,6 +555,7 @@ export class VariablesPanel extends Widget {
   private readonly _tools: HTMLElement;
   private readonly _filter: HTMLInputElement;
   private readonly _hidden: HTMLInputElement;
+  private readonly _grouped: HTMLInputElement;
   private readonly _body: HTMLElement;
   private _sort: ISort | null = null;
   /** The id of the row that Tab reaches. */

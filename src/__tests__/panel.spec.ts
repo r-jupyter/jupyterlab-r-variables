@@ -7,11 +7,17 @@ import { parseVariable } from '../protocol';
 import type { IVariable } from '../protocol';
 import { FakeComm, answer, opened, shell } from './helpers';
 
-function setup() {
+/** A panel, whose variables are in the order of the kernel unless grouped. */
+function setup(grouped = false) {
   const model = new VariablesModel();
   const comm = new FakeComm();
   const panel = new VariablesPanel(model, new CurrentKernel(shell()));
   Widget.attach(panel, document.body);
+  if (!grouped) {
+    panel.node
+      .querySelector<HTMLElement>('.jp-r-VariablesPanel-grouped')!
+      .click();
+  }
   model.open('k1', 'c1', comm, opened());
   return { model, comm, panel, node: panel.node };
 }
@@ -164,7 +170,7 @@ describe('VariablesPanel', () => {
     const { model, comm, node } = setup();
     answer(model, comm);
     const hidden = node.querySelector<HTMLInputElement>(
-      'input[type=checkbox]'
+      '.jp-r-VariablesPanel-hidden'
     )!;
     hidden.checked = true;
     hidden.dispatchEvent(new Event('change'));
@@ -212,6 +218,115 @@ describe('VariablesPanel', () => {
     model.answered('k1', 'c1', comm.last.request, [{ path, content }]);
     expect(names(node)).toEqual(['<b>x</b>']);
     expect(node.querySelector('tbody img, tbody b')).toBeNull();
+  });
+});
+
+describe('what the rows look like', () => {
+  const send = (
+    model: VariablesModel,
+    comm: FakeComm,
+    variables: Record<string, unknown>[],
+    total = variables.length
+  ) =>
+    model.answered('k1', 'c1', comm.last.request, [
+      {
+        path: ['global'],
+        content: { total, start: 0, variables: variables.map(variable) }
+      }
+    ]);
+  const again = (
+    model: VariablesModel,
+    comm: FakeComm,
+    variables: Record<string, unknown>[]
+  ) => {
+    model.touch('k1');
+    send(model, comm, variables);
+  };
+  const changed = (node: HTMLElement) =>
+    Array.from(
+      node.querySelectorAll('.jp-mod-changed .jp-r-Variable-label')
+    ).map(x => x.textContent);
+  const headers = (node: HTMLElement) =>
+    Array.from(node.querySelectorAll('.jp-r-VariablesTable-group')).map(
+      x => x.textContent
+    );
+
+  it('groups data, values and functions', () => {
+    const { model, comm, node } = setup(true);
+    send(model, comm, [
+      { key: 'f', kind: 'function' },
+      { key: 'n', kind: 'number' },
+      { key: 't', kind: 'table' },
+      { key: 'w', kind: 'from the future' }
+    ]);
+    expect(headers(node)).toEqual(['Data', 'Values', 'Functions']);
+    expect(names(node)).toEqual(['t', 'n', 'w', 'f']);
+    expect(node.querySelectorAll('.jp-r-Variable-icon svg')).toHaveLength(4);
+
+    node.querySelector<HTMLElement>('.jp-r-VariablesPanel-grouped')!.click();
+    expect(headers(node)).toEqual([]);
+    expect(names(node)).toEqual(['f', 'n', 't', 'w']);
+  });
+
+  it('has no header for a single group', () => {
+    const { model, comm, node } = setup(true);
+    send(model, comm, [{ key: 'n', kind: 'number' }]);
+    expect(headers(node)).toEqual([]);
+  });
+
+  it('highlights what is new or changed, for a while', () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1000);
+    const { model, comm, panel, node } = setup();
+    send(model, comm, [
+      { key: 'a', value: '1' },
+      { key: 'b', value: '1' }
+    ]);
+    expect(changed(node)).toEqual([]);
+    const next = [
+      { key: 'a', value: '1' },
+      { key: 'b', value: '2' },
+      { key: 'c', value: '1' }
+    ];
+    again(model, comm, next);
+    expect(changed(node)).toEqual(['b', 'c']);
+    now.mockReturnValue(1500);
+    panel.render();
+    expect(
+      row(node, 'b').style.getPropertyValue('--jp-r-variable-changed')
+    ).toBe('-500ms');
+    now.mockReturnValue(4000);
+    again(model, comm, next);
+    expect(changed(node)).toEqual([]);
+
+    // Those that were hidden aren't new.
+    model.setHidden('k1', true);
+    send(model, comm, [...next, { key: '.d', value: '1' }]);
+    expect(changed(node)).toEqual([]);
+    now.mockRestore();
+  });
+
+  it('asks for more variables to filter them, once', () => {
+    const { model, comm, node } = setup();
+    send(model, comm, [{ key: 'a' }], 5000);
+    const { length } = comm.requests;
+    const filter = node.querySelector<HTMLInputElement>(
+      '.jp-r-VariablesPanel-filter'
+    )!;
+    filter.value = 'zz';
+    filter.dispatchEvent(new Event('input'));
+    expect(comm.requests).toHaveLength(length + 1);
+    expect(comm.last.nodes[0].count).toBe(1000);
+    send(model, comm, [{ key: 'a' }], 5000);
+    expect(comm.requests).toHaveLength(length + 1);
+    expect(node.textContent).toContain('among the first 1.');
+  });
+
+  it('finds the variable of a row', () => {
+    const { model, comm, panel, node } = setup();
+    send(model, comm, [{ key: 'a', value: '1' }]);
+    const cell = row(node, 'a').querySelector<HTMLElement>('td')!;
+    expect(panel.variableAt(cell)?.value).toBe('1');
+    expect(panel.variableAt(node)).toBeNull();
   });
 });
 
