@@ -2,7 +2,7 @@ import { Widget } from '@lumino/widgets';
 
 import { CurrentKernel } from '../jupyterlab';
 import { VariablesModel } from '../model';
-import { VariablesPanel, arrange, formatSize } from '../panel';
+import { VariablesPanel, arrange, cellFilter, formatSize } from '../panel';
 import { parseVariable } from '../protocol';
 import type { IVariable } from '../protocol';
 import { FakeComm, answer, notebookOf, opened, shell } from './helpers';
@@ -469,5 +469,32 @@ describe('the preview', () => {
     expect(links.textContent).toBe('Defined in [1]Used in [ ]');
     links.querySelectorAll('button')[1].click();
     expect(notebook.activeCellIndex).toBe(1);
+  });
+});
+
+describe('the variables of a cell', () => {
+  it('are found by its number', () => {
+    expect(cellFilter(' [12] ')).toBe(12);
+    expect(cellFilter('[3')).toBeNull();
+    expect(cellFilter('x')).toBeNull();
+
+    const { widget } = notebookOf(['cars <- 1', 'f <- 2']);
+    const model = new VariablesModel();
+    const comm = new FakeComm();
+    const panel = new VariablesPanel(model, new CurrentKernel(shell(widget)));
+    Widget.attach(panel, document.body);
+    model.open('k1', 'c1', comm, opened());
+    answer(model, comm);
+    expect(comm.last.code).toBeUndefined();
+    panel.showCell(1);
+    expect(comm.last.code).toHaveLength(2);
+    expect(panel.node.textContent).toContain('Waiting for the kernel');
+    answer(model, comm, null, [
+      { id: '0', defines: ['cars', 'gone'], uses: [] },
+      { id: '1', defines: ['f'], uses: [] }
+    ]);
+    expect(names(panel.node)).toEqual(['cars']);
+    panel.showCell(9);
+    expect(panel.node.textContent).toContain('No cell of this notebook is [9]');
   });
 });

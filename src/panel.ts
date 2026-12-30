@@ -26,6 +26,12 @@ const COLUMNS: { name: string; label: string; sort: ISort['by'] | null }[] = [
   { name: 'size', label: 'Size', sort: 'size' }
 ];
 
+/** The number of the cell that a filter such as [3] is about, or null. */
+export function cellFilter(filter: string): number | null {
+  const match = /^\s*\[(\d+)\]\s*$/.exec(filter);
+  return match && Number(match[1]);
+}
+
 /** How many columns show in the narrowest panel. A cell that spans hidden ones
  * would make them take space. */
 const ALWAYS = 2;
@@ -119,7 +125,8 @@ export class VariablesPanel extends Widget {
     this._filter = element('input', 'jp-mod-styled jp-r-VariablesPanel-filter');
     this._filter.type = 'search';
     this._filter.placeholder = 'Filter';
-    this._filter.title = 'Filter by name or type';
+    this._filter.title =
+      'Filter by name or type, or by the cell that defines them, such as [3]';
     this._filter.setAttribute('aria-label', this._filter.title);
     this._filter.addEventListener('input', () => {
       this.render();
@@ -242,7 +249,11 @@ export class VariablesPanel extends Widget {
     }
     const root = variables.node([variables.scope]);
     if (root) {
-      const shown = arrange(root.variables, this._filter.value, this._sort);
+      const count = cellFilter(this._filter.value);
+      const shown =
+        count === null
+          ? arrange(root.variables, this._filter.value, this._sort)
+          : arrange(this._definedIn(count, variables, root), '', this._sort);
       if (shown.length > 0) {
         content.push(this._table(variables, root, shown));
       } else {
@@ -251,9 +262,11 @@ export class VariablesPanel extends Widget {
           this._message(
             root.total === 0
               ? 'No variables.'
-              : missing > 0
-                ? `No variable matches among the first ${root.variables.length}.`
-                : 'No variable matches.'
+              : count !== null
+                ? this._noneIn(count, variables)
+                : missing > 0
+                  ? `No variable matches among the first ${root.variables.length}.`
+                  : 'No variable matches.'
           )
         );
       }
@@ -277,6 +290,41 @@ export class VariablesPanel extends Widget {
         active.focus({ preventScroll: true });
       }
     }
+  }
+
+  /** The variables that the cells with an execution count define. */
+  private _definedIn(
+    count: number,
+    variables: IKernelVariables,
+    root: INode
+  ): IVariable[] {
+    const ids = this._current
+      .cells()
+      .filter(({ executionCount }) => executionCount === count)
+      .map(({ id }) => id);
+    return root.variables.filter(({ key }) =>
+      variables
+        .cells([variables.scope, key])
+        .defines.some(id => ids.includes(id))
+    );
+  }
+
+  private _noneIn(count: number, variables: IKernelVariables): string {
+    const known = this._current
+      .cells()
+      .some(({ executionCount }) => executionCount === count);
+    return !known
+      ? `No cell of this notebook is [${count}].`
+      : variables.pending
+        ? 'Waiting for the kernel…'
+        : `No variable here is defined in [${count}].`;
+  }
+
+  /** Shows the variables that a cell defines. */
+  showCell(executionCount: number): void {
+    this._filter.value = `[${executionCount}]`;
+    this.render();
+    this._searchAll();
   }
 
   private _renderDetails(variables: IKernelVariables | null): void {
@@ -493,8 +541,11 @@ export class VariablesPanel extends Widget {
   private _searchAll(): void {
     const id = this._current.id;
     const variables = this._model.get(id);
-    if (id !== null && variables && this._filter.value.trim() !== '') {
-      this._model.most(id, [variables.scope]);
+    if (id !== null && variables) {
+      this._model.setLinking(id, cellFilter(this._filter.value) !== null);
+      if (this._filter.value.trim() !== '') {
+        this._model.most(id, [variables.scope]);
+      }
     }
   }
 

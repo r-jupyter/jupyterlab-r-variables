@@ -4,6 +4,7 @@ import type {
 } from '@jupyterlab/application';
 import { Clipboard } from '@jupyterlab/apputils';
 import type { ISessionContext } from '@jupyterlab/apputils';
+import type { ICodeCellModel } from '@jupyterlab/cells';
 import { IConsoleTracker } from '@jupyterlab/console';
 import { INotebookTracker } from '@jupyterlab/notebook';
 import type { Kernel } from '@jupyterlab/services';
@@ -26,6 +27,7 @@ const PANEL_ID = 'r-jupyter-variables';
 namespace CommandIDs {
   export const copyName = 'r-jupyter-variables:copy-name';
   export const copyValue = 'r-jupyter-variables:copy-value';
+  export const showCell = 'r-jupyter-variables:show-cell';
 }
 
 /** Names and their values. */
@@ -180,8 +182,33 @@ const plugin: JupyterFrontEndPlugin<void> = {
         }
       }
     });
-    Object.values(CommandIDs).forEach((command, rank) => {
+    [CommandIDs.copyName, CommandIDs.copyValue].forEach((command, rank) => {
       app.contextMenu.addItem({ command, rank, selector: '.jp-r-Variable' });
+    });
+
+    // A click on a cell, also to open its menu, makes it the active one.
+    const activeCount = () => {
+      const model = notebooks?.activeCell?.model;
+      return model?.type === 'code'
+        ? (model as ICodeCellModel).executionCount
+        : null;
+    };
+    app.commands.addCommand(CommandIDs.showCell, {
+      label: 'Show Variables Defined in Cell',
+      caption: 'Show the variables that this cell defines, in the panel',
+      isEnabled: () => activeCount() !== null,
+      execute: () => {
+        const count = activeCount();
+        if (count !== null) {
+          app.shell.activateById(PANEL_ID);
+          panel.showCell(count);
+        }
+      }
+    });
+    app.contextMenu.addItem({
+      command: CommandIDs.showCell,
+      rank: 100,
+      selector: '.jp-Notebook .jp-CodeCell'
     });
 
     // Kernels can tell that this frontend speaks the protocol, and open

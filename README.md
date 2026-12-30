@@ -27,6 +27,8 @@ variables of the current notebook or console, and follows them as cells run.
   evaluated apart. **Group** shows data, values and functions apart.
 - What a cell creates or changes is highlighted for a moment.
 - Choose an attached package, at the top, to browse it.
+- Filter by `[3]` to see what cell 3 defines, or right-click the cell and choose
+  **Show Variables Defined in Cell**.
 - Filter by name or type, and sort by clicking on a column.
 - Right-click a variable to copy its name or its value.
 - Widen the panel to see types and sizes: a narrow one has names and values.
